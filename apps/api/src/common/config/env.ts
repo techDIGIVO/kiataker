@@ -10,6 +10,9 @@ const EnvSchema = z
     API_PORT: z.coerce.number().default(4000),
     API_BASE_URL: z.string().default("http://localhost:4000"),
     WEB_BASE_URL: z.string().default("http://localhost:3000"),
+    // Extra browser origins allowed to call the API, comma-separated (e.g. a vercel.app preview URL).
+    // WEB_BASE_URL is always allowed, and so are its www. and admin. subdomains.
+    CORS_ORIGINS: z.string().optional(),
     DATABASE_URL: z.string(),
     JWT_ACCESS_SECRET: z.string().default("dev-access-secret-change-me"),
     JWT_REFRESH_SECRET: z.string().default("dev-refresh-secret-change-me"),
@@ -66,6 +69,30 @@ function trustProxyValue(raw: string | undefined, isProduction: boolean): boolea
   if (/^\d+$/.test(raw)) return Number(raw);
   if (raw === "true" || raw === "false") return raw === "true";
   return raw;
+}
+
+/** Origins allowed by CORS: the site, its www. and admin. hosts, plus any listed extras. */
+export function corsOrigins(webBaseUrl: string, extra: string | undefined): string[] {
+  const origins = new Set<string>();
+  const add = (raw: string) => {
+    try {
+      origins.add(new URL(raw.trim()).origin);
+    } catch {
+      /* ignore a malformed entry */
+    }
+  };
+  add(webBaseUrl);
+  try {
+    const u = new URL(webBaseUrl);
+    const apex = u.hostname.replace(/^(www|admin)\./, "");
+    if (apex.includes(".") && !/^\d+(\.\d+){3}$/.test(apex)) {
+      for (const host of [apex, `www.${apex}`, `admin.${apex}`]) add(`${u.protocol}//${host}${u.port ? `:${u.port}` : ""}`);
+    }
+  } catch {
+    /* WEB_BASE_URL is not a URL: only the extras apply */
+  }
+  for (const o of (extra ?? "").split(",")) if (o.trim()) add(o);
+  return [...origins];
 }
 
 /** Which LLM provider an API key belongs to, from its well-known prefix. */

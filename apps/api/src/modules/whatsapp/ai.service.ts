@@ -35,7 +35,7 @@ export type Intent =
 /** LLM providers the WhatsApp agent can run on. Swappable from the admin, no redeploy. */
 export const AI_PROVIDERS = [
   { id: "fake", label: "Local (deterministic, no LLM)", models: ["rules"] },
-  { id: "anthropic", label: "Anthropic Claude", models: ["claude-opus-4-8", "claude-sonnet-5-5", "claude-haiku-5-5"] },
+  { id: "anthropic", label: "Anthropic Claude", models: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"] },
   { id: "openai", label: "OpenAI", models: ["gpt-4o", "gpt-4o-mini"] },
   // Gemini 1.5 is retired. Flash-Lite first: cheapest and fastest, and classification is a small task.
   { id: "google", label: "Google Gemini", models: ["gemini-3.5-flash-lite", "gemini-3.6-flash"] },

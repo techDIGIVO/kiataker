@@ -1,6 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { LabelService } from "../../common/read/label.service.js";
+import { CryptoService } from "../../common/crypto/crypto.service.js";
+import { NotFound } from "../../common/errors/domain-errors.js";
 
 /**
  * Admin / Command Centre read models (PRD §26, P1-10). Staff run concierge onboarding,
@@ -12,6 +14,7 @@ export class AdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly labels: LabelService,
+    private readonly crypto: CryptoService,
   ) {}
 
   async overview() {
@@ -36,6 +39,8 @@ export class AdminService {
       take: 100,
       include: { propertyLinks: true },
     });
+    const profiles = await this.prisma.landlordProfile.findMany({ where: { participantId: { in: list.map((l) => l.id) } } });
+    const profileBy = new Map(profiles.map((p) => [p.participantId, p]));
     // One grouped count over every property, summed per landlord in memory (no per-landlord query).
     const allPropertyIds = [...new Set(list.flatMap((l) => l.propertyLinks.map((p) => p.propertyId)))];
     const grouped = allPropertyIds.length
@@ -51,9 +56,109 @@ export class AdminService {
         status: l.status,
         properties: propertyIds.length,
         tenancies,
+        channel: profileBy.get(l.id)?.channel ?? "whatsapp",
         joinedAt: l.createdAt.toISOString(),
       };
     });
+  }
+
+  /** Decrypt a stored contact value; null if it cannot be read. */
+  private reveal(blob: unknown): string | null {
+    if (typeof blob !== "string") return null;
+    try {
+      return this.crypto.decrypt(blob);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Landlord 360 (PRD §26): everything on file for one landlord, in a constant number of queries. */
+  async landlord(id: string) {
+    const p = await this.prisma.participant.findUnique({ where: { id }, include: { contactPoints: true, termsAcceptances: { orderBy: { acceptedAt: "desc" }, take: 1 } } });
+    if (!p || p.kind !== "LANDLORD") throw new NotFound("Landlord not found");
+    const [profileRow, links, sessions, buildings] = await Promise.all([
+      this.prisma.landlordProfile.findUnique({ where: { participantId: id } }),
+      this.prisma.propertyParticipant.findMany({
+        where: { participantId: id },
+        orderBy: { createdAt: "asc" },
+        include: {
+          property: {
+            include: {
+              tenancies: { orderBy: { createdAt: "desc" }, include: { terms: { orderBy: { version: "desc" }, take: 1 }, participants: { include: { tenantProfile: true } } } },
+              timeline: { where: { eventType: "property.details_recorded" }, orderBy: { at: "desc" }, take: 3 },
+            },
+          },
+        },
+      }),
+      this.prisma.conversationSession.findMany({ where: { participantId: id } }),
+      this.prisma.building.findMany({ where: { landlordId: id } }),
+    ]);
+
+    const data = { ...((profileRow?.data as Record<string, unknown> | undefined) ?? {}) };
+    const phone = this.reveal(data.phone);
+    const email = this.reveal(data.email);
+    delete data.phone;
+    delete data.email;
+    const contacts = p.contactPoints.map((c) => ({ channel: c.channel, value: this.reveal(c.valueEncrypted), verified: Boolean(c.verifiedAt) }));
+    if (phone) contacts.push({ channel: "PHONE", value: phone, verified: false });
+    if (email) contacts.push({ channel: "EMAIL", value: email, verified: false });
+
+    // Every conversation this landlord has had: WhatsApp numbers on file plus web chat sessions.
+    const addresses = new Set<string>(sessions.map((s) => s.address));
+    for (const c of contacts) if (c.channel === "WHATSAPP" && c.value) addresses.add(c.value);
+    const messages = addresses.size
+      ? await this.prisma.messageLog.findMany({ where: { address: { in: [...addresses] } }, orderBy: { at: "asc" }, take: 500 })
+      : [];
+    const buildingRef = new Map(buildings.map((b) => [b.id, b.reference]));
+    const naira = (k: bigint | null | undefined) => (k == null ? null : Number(k / 100n));
+
+    return {
+      id: p.id,
+      displayName: p.displayName,
+      status: p.status,
+      channel: profileRow?.channel ?? "whatsapp",
+      joinedAt: p.createdAt.toISOString(),
+      termsAcceptedAt: p.termsAcceptances[0]?.acceptedAt.toISOString() ?? null,
+      contacts,
+      profile: data,
+      properties: links.map(({ property: pr }) => ({
+        id: pr.id,
+        reference: pr.reference,
+        address: pr.addressRaw,
+        type: pr.type,
+        use: pr.buildingUse,
+        unitUse: pr.unitUse,
+        unit: pr.unit,
+        building: pr.buildingId ? buildingRef.get(pr.buildingId) ?? null : null,
+        occupancy: pr.operatingState,
+        state: pr.state,
+        createdAt: pr.createdAt.toISOString(),
+        notes: pr.timeline.map((t) => t.summary),
+        tenancies: pr.tenancies.map((t) => {
+          const term = t.terms[0];
+          const tenant = t.participants[0]?.tenantProfile;
+          const tc = (tenant?.contactPoints as { whatsapp?: string | null; email?: string | null } | null) ?? {};
+          return {
+            id: t.id,
+            tenant: tenant?.name ?? "Tenant",
+            tenantWhatsapp: tc.whatsapp ?? null,
+            tenantEmail: tc.email ?? null,
+            rentNaira: naira(term?.rentKobo),
+            frequency: term?.frequency ?? null,
+            cautionFeeNaira: naira(term?.cautionFeeKobo),
+            serviceChargeNaira: naira(term?.serviceChargeKobo),
+            start: t.commencementDate?.toISOString() ?? null,
+            end: t.expiryDate?.toISOString() ?? null,
+            status: t.status,
+          };
+        }),
+      })),
+      conversations: [...addresses].map((address) => ({
+        address,
+        channel: address.startsWith("web:") ? "web" : "whatsapp",
+        messages: messages.filter((m) => m.address === address).map((m) => ({ direction: m.direction, body: m.body, at: m.at.toISOString() })),
+      })),
+    };
   }
 
   async operationsQueue() {

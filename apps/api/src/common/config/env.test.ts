@@ -83,3 +83,23 @@ describe("env", () => {
     expect(env.TRUST_PROXY).toBe("loopback");
   });
 });
+
+describe("corsOrigins", () => {
+  async function cors() {
+    process.env.DATABASE_URL ??= "postgresql://x@localhost/x";
+    return (await import("./env.js")).corsOrigins;
+  }
+
+  it("allows the site, its www and admin hosts, and listed extras", async () => {
+    expect((await cors())("https://kiataker.ng", "https://kiataker-nine.vercel.app")).toEqual([
+      "https://kiataker.ng",
+      "https://www.kiataker.ng",
+      "https://admin.kiataker.ng",
+      "https://kiataker-nine.vercel.app",
+    ]);
+  });
+
+  it("keeps localhost as is", async () => {
+    expect((await cors())("http://localhost:3000", undefined)).toEqual(["http://localhost:3000"]);
+  });
+});

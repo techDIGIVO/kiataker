@@ -10,6 +10,7 @@ const NAV: { group: string; items: { key: string; label: string; href?: string; 
     group: "Operations Command Centre",
     items: [
       { key: "overview", label: "Overview", href: "/admin" },
+      { key: "landlords", label: "Landlords", href: "/admin/landlords" },
       { key: "buildings", label: "Buildings", href: "/admin/buildings" },
       { key: "intake", label: "Bulk intake", href: "/admin/intake" },
       { key: "originations", label: "New tenancies", href: "/admin/originations" },

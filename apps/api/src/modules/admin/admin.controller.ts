@@ -55,6 +55,12 @@ export class AdminController {
     return this.admin.landlords();
   }
 
+  /** Landlord 360: what they told the agent, their contacts, properties, tenancies and chats. */
+  @Get("landlords/:id")
+  landlord(@Param("id") id: string) {
+    return this.admin.landlord(id);
+  }
+
   @Get("centres/operations/queue")
   operationsQueue() {
     return this.admin.operationsQueue();

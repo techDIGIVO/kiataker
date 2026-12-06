@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ChatLauncher } from "@/components/chat-launcher";
 
 export const metadata: Metadata = {
   title: "Kiataker: Collect your rent, we'll handle the rest",
@@ -18,7 +19,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           rel="stylesheet"
         />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <ChatLauncher />
+      </body>
     </html>
   );
 }

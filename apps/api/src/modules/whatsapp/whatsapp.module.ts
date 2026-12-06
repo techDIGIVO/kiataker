@@ -2,6 +2,8 @@ import { Module } from "@nestjs/common";
 import { WhatsAppController } from "./whatsapp.controller.js";
 import { AiAdminController } from "./ai-admin.controller.js";
 import { ChannelAdminController } from "./channel.controller.js";
+import { WebChatController } from "./web-chat.controller.js";
+import { AgentService } from "./agent.service.js";
 import { ConversationService } from "./conversation.service.js";
 import { MetaService } from "./meta.service.js";
 import { ChannelService } from "./channel.service.js";
@@ -21,7 +23,7 @@ import { InformationModule } from "../information/information.module.js";
 
 @Module({
   imports: [PropertyModule, TenancyModule, ActionModule, NoticesModule, MaintenanceModule, PaymentsModule, DocumentsModule, ConditionModule, ScopeModule, NdpaModule, InformationModule],
-  controllers: [WhatsAppController, AiAdminController, ChannelAdminController],
-  providers: [ConversationService, MetaService, ChannelService, AiService, IntegrationsService],
+  controllers: [WhatsAppController, AiAdminController, ChannelAdminController, WebChatController],
+  providers: [ConversationService, AgentService, MetaService, ChannelService, AiService, IntegrationsService],
 })
 export class WhatsAppModule {}

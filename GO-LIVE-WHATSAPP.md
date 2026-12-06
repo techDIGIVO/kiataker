@@ -62,6 +62,13 @@ Meta calls `GET` once for the handshake. The API only echoes the challenge when 
 token matches, then delivers messages by `POST`, which is checked against `X-Hub-Signature-256`
 using the app secret.
 
+## 5. The agent
+
+The webhook runs the same Claude conversation agent as the website chat (DEPLOYMENT.md, "Website
+chat and the agent"); it needs the Anthropic key in `/admin/ai`. On WhatsApp the verified number is
+the identity, so the agent never asks for it. To send the site's "Chat with Kiataker" buttons to
+WhatsApp once the number is live, set `CHAT_OPENS_WHATSAPP=true` on Vercel and redeploy.
+
 ## Template submission
 
 Message templates live in `packages/templates` and are submitted to Meta for approval

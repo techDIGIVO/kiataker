@@ -32,25 +32,31 @@ export class ChannelService {
 
   /** Conversations, newest activity first, from a single scan of the recent message log (no N+1). */
   async inbox() {
-    const recent = await this.prisma.messageLog.findMany({ where: { channel: "whatsapp" }, orderBy: { at: "desc" }, take: 1000 });
-    const byAddress = new Map<string, { address: string; lastBody: string; lastDirection: string; lastAt: Date; count: number }>();
+    const recent = await this.prisma.messageLog.findMany({ where: { channel: { in: ["whatsapp", "web"] } }, orderBy: { at: "desc" }, take: 1000 });
+    const byAddress = new Map<string, { address: string; channel: string; lastBody: string; lastDirection: string; lastAt: Date; count: number }>();
     for (const m of recent) {
       const e = byAddress.get(m.address);
-      if (!e) byAddress.set(m.address, { address: m.address, lastBody: m.body, lastDirection: m.direction, lastAt: m.at, count: 1 });
+      if (!e) byAddress.set(m.address, { address: m.address, channel: m.channel, lastBody: m.body, lastDirection: m.direction, lastAt: m.at, count: 1 });
       else e.count += 1;
     }
-    return [...byAddress.values()].map((e) => ({ address: e.address, lastBody: e.lastBody, lastDirection: e.lastDirection, lastAt: e.lastAt.toISOString(), recentCount: e.count }));
+    return [...byAddress.values()].map((e) => ({ address: e.address, channel: e.channel, lastBody: e.lastBody, lastDirection: e.lastDirection, lastAt: e.lastAt.toISOString(), recentCount: e.count }));
   }
 
   /** The full message thread for one conversation, oldest first. */
   async thread(address: string) {
-    const messages = await this.prisma.messageLog.findMany({ where: { channel: "whatsapp", address }, orderBy: { at: "asc" }, take: 300 });
+    const messages = await this.prisma.messageLog.findMany({ where: { channel: address.startsWith("web:") ? "web" : "whatsapp", address }, orderBy: { at: "asc" }, take: 300 });
     return { address, messages: messages.map((m) => ({ direction: m.direction, body: m.body, at: m.at.toISOString() })) };
   }
 
   /** Staff reply into a conversation: log it and send over the Cloud API (no-op without credentials). */
   async staffReply(staffId: string, address: string, text: string) {
     if (!text?.trim()) throw new Conflict("A reply needs some text");
+    if (address.startsWith("web:")) {
+      // Website chat: the reply joins the thread and shows when the visitor's chat reloads it.
+      await this.prisma.messageLog.create({ data: { channel: "web", address, direction: "out", body: text.trim() } });
+      await this.prisma.$transaction((tx) => this.audit.record(tx, { actor: staffId, action: "admin.inbox.reply", objectRef: `inbox:${address}`, reason: "staff reply" }));
+      return { sent: true, delivery: { status: "sent", channel: "web" } };
+    }
     // A reply answers someone who wrote in, so it is normally inside Meta's 24-hour window: free text.
     const delivery = await this.outbound.whatsapp(address, text.trim());
     await this.prisma.$transaction((tx) => this.audit.record(tx, { actor: staffId, action: "admin.inbox.reply", objectRef: `inbox:${address}`, reason: "staff reply" }));

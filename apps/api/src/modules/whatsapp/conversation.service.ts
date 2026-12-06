@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { CryptoService } from "../../common/crypto/crypto.service.js";
 import { AiService } from "./ai.service.js";
@@ -21,6 +21,7 @@ import { DocumentsService } from "../documents/documents.service.js";
 import { env } from "../../common/config/env.js";
 import { readAmount, readContact, normalizePhone, displayPhone } from "./chat-input.util.js";
 import type { NotifyResult } from "../tenancy/tenancy.service.js";
+import { AgentService } from "./agent.service.js";
 
 export type OutMsg =
   | { type: "text"; text: string }
@@ -38,8 +39,15 @@ interface Inbound {
  * commands as the app. The AI converses; it never decides (BP-11, SECU-13). Signing, payee
  * changes and higher-risk approvals hand off to a secure page (not built into this flow yet).
  */
+/** Website chat sessions are addressed "web:<session id>"; everything else is a WhatsApp number. */
+export function channelOf(address: string): "whatsapp" | "web" {
+  return address.startsWith("web:") ? "web" : "whatsapp";
+}
+
 @Injectable()
 export class ConversationService {
+  private readonly logger = new Logger("ConversationService");
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
@@ -60,9 +68,17 @@ export class ConversationService {
     private readonly maintenance: MaintenanceService,
     private readonly payments: PaymentsService,
     private readonly documents: DocumentsService,
+    private readonly agent: AgentService,
   ) {}
 
+  /**
+   * Handle one inbound message. `address` is the WhatsApp number, or "web:<session id>" for the
+   * chat on the website. With a Claude key configured the conversational agent answers; without
+   * one, the deterministic guided flows below do.
+   */
   async handle(address: string, input: Inbound): Promise<{ messages: OutMsg[] }> {
+    // A quick-reply tap ("qr:<title>") is the same as typing its title.
+    if (input.replyId?.startsWith("qr:") && !input.text) input = { text: input.replyId.slice(3) };
     await this.log(address, "in", input.text ?? `[${input.replyId}]`);
 
     // The whole channel fails closed behind its control (BP-08). Nothing runs when it's off.
@@ -70,6 +86,15 @@ export class ConversationService {
       const text = "Kiataker on WhatsApp is temporarily unavailable. Please try again shortly.";
       await this.log(address, "out", text);
       return { messages: [{ type: "text", text }] };
+    }
+
+    if (await this.agent.config()) {
+      try {
+        return this.finish(address, await this.agent.reply(channelOf(address), address));
+      } catch (e) {
+        this.logger.error(`Agent failed: ${(e as Error).message}`);
+        return this.finish(address, [{ type: "text", text: "Sorry, I'm having a little trouble replying right now. Please send that again in a moment." }]);
+      }
     }
 
     const { participant, isNew } = await this.resolveParticipant(address);
@@ -1066,6 +1091,7 @@ export class ConversationService {
   }
 
   private async resolveParticipant(address: string): Promise<{ participant: { id: string; displayName: string }; isNew: boolean }> {
+    if (channelOf(address) === "web") return this.resolveWebParticipant(address);
     const valueHash = this.crypto.valueHash(address);
     const contact = await this.prisma.contactPoint.findUnique({ where: { channel_valueHash: { channel: "WHATSAPP", valueHash } }, include: { participant: true } });
     if (contact) return { participant: contact.participant, isNew: false };
@@ -1082,22 +1108,43 @@ export class ConversationService {
     return { participant, isNew: true };
   }
 
+  /** A website visitor: the browser session is the identity; no contact point is claimed. */
+  private async resolveWebParticipant(address: string): Promise<{ participant: { id: string; displayName: string }; isNew: boolean }> {
+    const session = await this.prisma.conversationSession.findUnique({ where: { channel_address: { channel: "web", address } } });
+    if (session?.participantId) {
+      const existing = await this.prisma.participant.findUnique({ where: { id: session.participantId } });
+      if (existing) return { participant: existing, isNew: false };
+    }
+    const participant = await this.prisma.$transaction(async (tx) => {
+      const p = await tx.participant.create({ data: { displayName: "Landlord", kind: "LANDLORD", status: "ACTIVE" } });
+      const docs = await tx.termsDocument.findMany({ include: { versions: { orderBy: { version: "desc" }, take: 1 } } });
+      const acc = await tx.termsAcceptance.create({ data: { participantId: p.id, channel: "web" } });
+      for (const d of docs) for (const v of d.versions) await tx.termsAcceptanceVersion.create({ data: { acceptanceId: acc.id, termsVersionId: v.id } });
+      await tx.landlordProfile.create({ data: { participantId: p.id, channel: "web", data: {} } });
+      return p;
+    });
+    await this.setSession(address, participant.id, null, null, {});
+    return { participant, isNew: true };
+  }
+
   private async loadSession(address: string, participantId: string) {
-    const existing = await this.prisma.conversationSession.findUnique({ where: { channel_address: { channel: "whatsapp", address } } });
+    const channel = channelOf(address);
+    const existing = await this.prisma.conversationSession.findUnique({ where: { channel_address: { channel, address } } });
     if (existing) return existing;
-    return this.prisma.conversationSession.create({ data: { channel: "whatsapp", address, participantId } });
+    return this.prisma.conversationSession.create({ data: { channel, address, participantId } });
   }
 
   private async setSession(address: string, participantId: string, flow: string | null, step: string | null, data: any) {
+    const channel = channelOf(address);
     await this.prisma.conversationSession.upsert({
-      where: { channel_address: { channel: "whatsapp", address } },
+      where: { channel_address: { channel, address } },
       update: { flow, step, data, participantId, resumableUntil: new Date(Date.now() + 24 * 60 * 60 * 1000) },
-      create: { channel: "whatsapp", address, participantId, flow, step, data },
+      create: { channel, address, participantId, flow, step, data },
     });
   }
 
   private async log(address: string, direction: "in" | "out", body: string) {
-    await this.prisma.messageLog.create({ data: { channel: "whatsapp", address, direction, body } });
+    await this.prisma.messageLog.create({ data: { channel: channelOf(address), address, direction, body } });
   }
 
   private async finish(address: string, messages: OutMsg[]): Promise<{ messages: OutMsg[] }> {

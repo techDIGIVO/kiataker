@@ -56,116 +56,45 @@ compiled into the browser bundle, so changing it needs a redeploy.
    ```
    Sign in at `/admin`, add the team, then delete the `BOOTSTRAP_ADMIN_*` values.
 
-**Temporary website demo** (until the real number is live on WhatsApp)
+**Domains**
 
-The production API answers 404 on the simulator endpoint, so the site's phone shows "The live
-demo isn't available here". To make it work without turning on `DEV_TOOLS` in production, run
-the separate demo API defined in `render.yaml` (`kiataker-api-demo`). It gets its own empty
-database, and WhatsApp, payments and email are all fake there, so nothing a visitor types
-touches real data or reaches a real person.
+| Address | Serves | Where it is set |
+| --- | --- | --- |
+| `kiataker.ng` (and `www.kiataker.ng`) | Landing page and website chat | Vercel project → Settings → Domains |
+| `admin.kiataker.ng` | Admin (opens straight into `/admin`) | Same Vercel project → Settings → Domains |
+| `kiataker-api.onrender.com` | API | Render service `kiataker-api` |
 
-What the current setup is, so you know what to pick:
+One Vercel project serves both hosts. `apps/web/src/middleware.ts` opens the admin on
+`admin.kiataker.ng` and sends `kiataker.ng/admin` there. DNS is at DomainKing (HostAfrica), under
+DNS Management for `kiataker.ng`: an `A` record for `@` and a `CNAME` for `www` and for `admin`,
+with exactly the values Vercel shows for each domain. Leave the MX and TXT records alone (email
+forwarding through ImprovMX).
 
-| Thing | Value |
-| --- | --- |
-| Website (Vercel) | `https://kiataker-nine.vercel.app`, project root `apps/web` |
-| Live API (Render) | `https://kiataker-api.onrender.com`, service `kiataker-api`, region **Frankfurt** |
-| Live database (Neon) | region **AWS Europe Central 1 (Frankfurt)**, `aws-eu-central-1` |
-| Demo API (to create) | service `kiataker-api-demo`, region **Frankfurt**, free plan |
+On Render, set `WEB_BASE_URL=https://kiataker.ng` on `kiataker-api` (links in messages point
+there). The API accepts browser calls from `WEB_BASE_URL`, its `www.` and `admin.` hosts, and the
+comma-separated `CORS_ORIGINS` (render.yaml lists the Vercel preview address too).
 
-Time needed: about 30 minutes. You need access to the Neon, Render and Vercel accounts the
-site was deployed from, and this repo on your machine with `pnpm install` done.
+**Website chat and the agent**
 
-**Step 1. Create the demo database (Neon)**
+Every "Chat with Kiataker" button and the phone on the landing page open the website chat. It runs
+the same conversation agent as WhatsApp against the live API, so landlords who onboard there appear
+in the admin under Landlords, with their properties, tenancies and the full conversation; the
+conversation is also in the Support inbox.
 
-1. Sign in at console.neon.tech and open the Kiataker project.
-2. Either create a **new project** named `kiataker-demo` in **AWS Europe Central 1 (Frankfurt)**
-   (cleanest: its compute is separate from production's), or, if the plan won't allow another
-   project, open the existing project → **Databases** → **New database**, name it
-   `kiataker_demo`, on the main branch. Never use production's existing database.
-3. Click **Connect**, choose the new database, and turn **Connection pooling off** (the direct
-   connection: its hostname has no `-pooler`). Copy the connection string. It looks like
-   `postgresql://USER:PASSWORD@ep-xxxx.eu-central-1.aws.neon.tech/kiataker_demo?sslmode=require`.
-   This is the demo `DATABASE_URL`. Keep it private.
-
-**Step 2. Create the demo API (Render)**
-
-1. Push this repo's `main` so Render sees the updated `render.yaml`.
-2. Sign in at dashboard.render.com. Open **Blueprints** in the left menu and click the
-   Kiataker blueprint (the one connected to this repo).
-3. Click **Manual sync** (if it has auto-sync on, Render may already have started this after the
-   push). Render lists `kiataker-api-demo` as a new service and asks for its values:
-   - `DATABASE_URL`: the connection string from step 1.
-   - `API_BASE_URL`: `https://kiataker-api-demo.onrender.com` (if Render gives the service a
-     different address, use that one; it's shown at the top of the service page).
-   - `WEB_BASE_URL`: `https://kiataker-nine.vercel.app`, exactly, no trailing slash. This is the
-     only site allowed to call the API. If the site moves to its own domain, change it here too.
-   - `AI_API_KEY`: leave it empty. The demo then uses its rule-based understanding. Only add a
-     key that has a spending cap, because anonymous visitors spend it.
-4. Click **Apply**. The first build takes several minutes. It installs, builds and creates the
-   tables in the demo database.
-5. Check it: open `https://kiataker-api-demo.onrender.com/v1/health` in a browser. It should
-   answer with a status. On the free plan the service sleeps after about 15 minutes without
-   traffic, so the first request after that takes 30 to 60 seconds.
-
-If there is **no Blueprint** in Render (the live API was created by hand), create the demo the
-same way instead: **New → Web Service** → this repo, region **Frankfurt**, plan **Free**, and
-copy the build command, start command, health check path and every environment variable from the
-`kiataker-api-demo` block in `render.yaml`. For `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`,
-click **Generate** for each.
-
-**Step 3. Load the demo's reference data (your machine, once)**
-
-The tables are empty after step 2. This adds the reference data the chat needs, plus one admin
-login for the demo.
-
-1. In Render, open `kiataker-api-demo` → **Environment** and copy the value of
-   `JWT_ACCESS_SECRET` (click the eye icon to reveal it). It must be the demo's, not production's.
-2. In a terminal in the repo folder, run this. In **Git Bash**:
-   ```
-   DATABASE_URL='<demo connection string>' \
-   JWT_ACCESS_SECRET='<demo JWT_ACCESS_SECRET>' \
-   BOOTSTRAP_ADMIN_EMAIL='<your email>' \
-   BOOTSTRAP_ADMIN_PASSWORD='<12+ characters>' \
-   BOOTSTRAP_ADMIN_NAME='Demo Admin' \
-   pnpm --filter @kiataker/db seed:prod
-   ```
-   Or in **PowerShell**:
-   ```
-   $env:DATABASE_URL='<demo connection string>'
-   $env:JWT_ACCESS_SECRET='<demo JWT_ACCESS_SECRET>'
-   $env:BOOTSTRAP_ADMIN_EMAIL='<your email>'
-   $env:BOOTSTRAP_ADMIN_PASSWORD='<12+ characters>'
-   $env:BOOTSTRAP_ADMIN_NAME='Demo Admin'
-   pnpm --filter @kiataker/db seed:prod
-   ```
-   It should end with lines starting with ✔. Close the terminal afterwards so these values don't
-   linger in it.
-3. Check the chat end to end (Git Bash):
-   ```
-   curl -X POST https://kiataker-api-demo.onrender.com/v1/whatsapp/inbound \
-     -H "content-type: application/json" -d '{"from":"+2348000000001","text":"Hello"}'
-   ```
-   It should answer with `{"messages":[...]}`, not a 404.
-
-**Step 4. Point the website's demo at it (Vercel)**
-
-1. Sign in at vercel.com, open the Kiataker project → **Settings** → **Environment Variables**.
-2. Add `DEMO_API_BASE_URL` = `https://kiataker-api-demo.onrender.com` (no trailing slash), for
-   the **Production** environment (tick Preview too if you want it on preview links). Save.
-   Leave `API_BASE_URL` as it is, on the live API.
-3. Go to **Deployments**, open the menu (⋯) on the latest production deployment and click
-   **Redeploy**. The value is compiled into the page, so it only takes effect after a new build.
-4. Open the site. The phone should greet you and answer what you type. If it says "Could not
-   reach Kiataker right now", the demo API was probably asleep: wait a minute and try again.
-
-**Known limits.** Links the demo chat sends (confirmations, secure tasks) open pages that read the
-live API, so they show "not found"; the chat itself works. Render's free plan shares 750 running
-hours a month across the workspace, so the demo eats into the same allowance as the live API.
-
-**Removing it** when WhatsApp goes live: in Vercel delete `DEMO_API_BASE_URL` and redeploy; in
-Render delete the `kiataker-api-demo` service (and the block in `render.yaml`); in Neon delete
-the demo project or database.
+- **Claude key.** In the admin, open Integrations & keys (`/admin/ai`), choose Anthropic Claude
+  and `claude-sonnet-5-5`, paste the Anthropic API key and save. The agent switches on at once,
+  with no redeploy. Without a key the chat falls back to the guided menus.
+- **Identity.** The browser keeps a random session id; that, not a phone number, is the visitor's
+  identity, so a visitor only ever reaches the conversation their browser started. A phone number
+  typed in the website chat is stored on the landlord's profile, unverified, and never claims a
+  WhatsApp identity. The endpoint (`POST /v1/chat/web/message`) is limited to 20 messages a minute
+  per IP and 1,000 characters a message.
+- **When WhatsApp is live**, set `CHAT_OPENS_WHATSAPP=true` on Vercel and redeploy if the site's
+  buttons should open WhatsApp instead. The agent itself needs no change: the WhatsApp webhook runs
+  the same agent.
+- **Free plan.** On Render's free plan the API sleeps after about 15 minutes idle, so the first
+  chat message (and the first page load) after a quiet spell takes 30 to 60 seconds. Upgrade
+  `kiataker-api` to Starter before a demo or real traffic.
 
 **Then** go live on WhatsApp ([GO-LIVE-WHATSAPP.md](GO-LIVE-WHATSAPP.md)) and Paystack (keys in
 `/admin/ai`, webhook `{API_BASE_URL}/v1/payments/webhook`).

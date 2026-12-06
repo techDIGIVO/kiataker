@@ -1037,6 +1037,18 @@ model MessageLog {
   @@index([address])
 }
 
+/// What the onboarding agent has learned about a landlord in conversation (PRD WAF-01, ACC-11):
+/// how they want to be addressed, residence, landlord type, needs. Contact values the landlord
+/// typed (not yet verified) are kept encrypted inside `data`, never in a ContactPoint, so an
+/// unverified number can never claim another person's identity.
+model LandlordProfile {
+  participantId String   @id
+  channel       String // where they onboarded: whatsapp | web
+  data          Json
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
 /// WhatsApp message templates (Meta requires pre-approval for business-initiated messages).
 model WhatsAppTemplate {
   id              String   @id @default(uuid(7))

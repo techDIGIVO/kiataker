@@ -1,0 +1,63 @@
+import { Body, Controller, Get, HttpException, Param, Post, Req } from "@nestjs/common";
+import type { Request } from "express";
+import { ConversationService } from "./conversation.service.js";
+import { PrismaService } from "../../common/prisma/prisma.service.js";
+import { Public } from "../../common/auth/public.decorator.js";
+import { Conflict } from "../../common/errors/domain-errors.js";
+
+const SESSION_ID = /^[a-f0-9]{32}$/;
+const MAX_TEXT = 1000;
+const PER_IP_PER_MINUTE = 20;
+
+/**
+ * The chat on the website (kiataker.ng). Same conversation engine and agent as WhatsApp, but the
+ * identity is a random session id the browser keeps, not a phone number: a visitor can only ever
+ * reach the conversation (and the landlord record) their own browser started. Unlike the
+ * DEV_TOOLS simulator, it never lets a caller act as someone else's number.
+ */
+@Public()
+@Controller("chat/web")
+export class WebChatController {
+  private readonly hits = new Map<string, { count: number; resetAt: number }>();
+
+  constructor(
+    private readonly conversation: ConversationService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  @Post("message")
+  async message(@Req() req: Request, @Body() body: { sessionId?: string; text?: string; replyId?: string }) {
+    this.limit(req.ip ?? "unknown");
+    const sessionId = this.sessionId(body?.sessionId);
+    const text = typeof body?.text === "string" ? body.text.trim().slice(0, MAX_TEXT) : undefined;
+    const replyId = typeof body?.replyId === "string" ? body.replyId.slice(0, 200) : undefined;
+    if (!text && !replyId) throw new Conflict("A message needs some text");
+    return this.conversation.handle(`web:${sessionId}`, { text, replyId });
+  }
+
+  /** The conversation so far, so a reload (or the floating chat) picks up where it left off. */
+  @Get("thread/:sessionId")
+  async thread(@Param("sessionId") raw: string) {
+    const sessionId = this.sessionId(raw);
+    const msgs = await this.prisma.messageLog.findMany({ where: { channel: "web", address: `web:${sessionId}` }, orderBy: { at: "asc" }, take: 200 });
+    return msgs.map((m) => ({ direction: m.direction, body: m.body, at: m.at.toISOString() }));
+  }
+
+  private sessionId(raw: unknown): string {
+    const id = typeof raw === "string" ? raw.toLowerCase() : "";
+    if (!SESSION_ID.test(id)) throw new Conflict("Invalid chat session");
+    return id;
+  }
+
+  /** Per-IP fixed window on top of the global limiter: each message can cost an LLM call. */
+  private limit(ip: string) {
+    const now = Date.now();
+    const hit = this.hits.get(ip);
+    if (!hit || hit.resetAt < now) {
+      this.hits.set(ip, { count: 1, resetAt: now + 60_000 });
+      if (this.hits.size > 10_000) for (const [k, v] of this.hits) if (v.resetAt < now) this.hits.delete(k);
+      return;
+    }
+    if (++hit.count > PER_IP_PER_MINUTE) throw new HttpException({ code: "RATE_LIMITED", message: "You're sending messages quickly. Please wait a moment." }, 429);
+  }
+}

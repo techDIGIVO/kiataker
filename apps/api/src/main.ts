@@ -8,7 +8,7 @@ import { Logger } from "@nestjs/common";
 import { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module.js";
 import { AllExceptionsFilter } from "./common/errors/all-exceptions.filter.js";
-import { env } from "./common/config/env.js";
+import { env, corsOrigins } from "./common/config/env.js";
 import { securityHeaders, rateLimit } from "./common/security/security.middleware.js";
 import { observability } from "./common/observability/observability.middleware.js";
 import { MetricsService } from "./common/observability/metrics.service.js";
@@ -44,7 +44,7 @@ async function bootstrap() {
   // Serve uploaded CMS media at /uploads/<file>.
   app.useStaticAssets(UPLOADS_DIR, { prefix: "/uploads/" });
   app.useGlobalFilters(new AllExceptionsFilter(app.get(ErrorReporter)));
-  app.enableCors({ origin: [env.WEB_BASE_URL], credentials: true });
+  app.enableCors({ origin: corsOrigins(env.WEB_BASE_URL, env.CORS_ORIGINS), credentials: true });
   await app.listen(env.API_PORT);
   Logger.log(`Kiataker API on http://localhost:${env.API_PORT}/v1 (health: /v1/health)`, "Bootstrap");
 }
