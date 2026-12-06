@@ -134,6 +134,7 @@ export class RentService {
           tenancyId: input.tenancyId,
           rentChargeId: charge.id,
           amountKobo: BigInt(input.amountKobo),
+          netKobo: BigInt(input.amountKobo), // paid to the landlord directly; no fee on it
           provenance: "off_platform",
           reference: input.reference,
           evidenceRef: input.evidenceRef,

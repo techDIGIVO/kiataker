@@ -8,6 +8,7 @@ import { TenancyService } from "../tenancy/tenancy.service.js";
 import { MaintenanceService } from "../maintenance/maintenance.service.js";
 import { StatementService } from "../information/statement.service.js";
 import { ActionService } from "../action/action.service.js";
+import { RentService } from "../rent/rent.service.js";
 import { normalizePhone, readContact } from "./chat-input.util.js";
 import { AGENT_SYSTEM_PROMPT, buildAgentContext, historyToTurns, parseAgentReply, type AgentRecords } from "./agent.prompt.js";
 import type { OutMsg } from "./conversation.service.js";
@@ -91,6 +92,7 @@ const TOOLS = [
         caution_fee_naira: { type: "number" },
         service_charge_naira: { type: "number" },
         notice_period: { type: "string" },
+        current_term_rent_paid: { type: "boolean", description: "True if the landlord says the tenant has already paid the rent for the current term" },
         notify_tenant: { type: "boolean", description: "True if the landlord agreed that Kiataker should message the tenant to confirm the details" },
       },
     },
@@ -147,6 +149,7 @@ export class AgentService {
     private readonly maintenance: MaintenanceService,
     private readonly statements: StatementService,
     private readonly actions: ActionService,
+    private readonly rent: RentService,
   ) {}
 
   /** The Anthropic key and model to use, or null when the agent is not configured. */
@@ -171,9 +174,11 @@ export class AgentService {
     const messages: ApiMessage[] = turns.map((t) => ({ role: t.role, content: t.content }));
     const ensure = async () => (participantId ??= await this.createParticipant(channel, address));
 
+    // Built once per reply: the system prompt must not change between tool rounds, because the
+    // model's signed thinking blocks are bound to it. Tool results report what was saved.
+    const context = buildAgentContext(await this.records(channel, address, participantId), new Date());
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-      const records = await this.records(channel, address, participantId);
-      const res = await this.callClaude(cfg, buildAgentContext(records, new Date()), messages);
+      const res = await this.callClaude(cfg, context, messages);
       const content = res.content as ContentBlock[];
       const toolUses = content.filter((b): b is Extract<ContentBlock, { type: "tool_use" }> => b.type === "tool_use");
       if (res.stop_reason !== "tool_use" || toolUses.length === 0) {
@@ -359,12 +364,19 @@ export class AgentService {
       accuracyAcknowledged: true,
     });
     await this.prisma.property.update({ where: { id: prop.id }, data: { operatingState: "Occupied" } });
+    // Rent the landlord says is already paid is recorded as off-platform and landlord-reported
+    // (PAY-05: never shown as bank-verified), so the tenancy does not open as overdue.
+    let rentPaid = "not stated";
+    if (input.current_term_rent_paid === true) {
+      await this.rent.recordOffPlatform(participantId, { tenancyId: tenancy.id, amountKobo: rentKobo, reference: "Reported paid by the landlord when the tenancy was recorded" });
+      rentPaid = "current term recorded as paid (landlord-reported)";
+    }
     let tenantNotified: string = "not requested";
     if (input.notify_tenant === true && (tenant.whatsapp || tenant.email)) {
       const out = await this.tenancies.notify(participantId, tenancy.id);
       tenantNotified = out.delivery.status === "sent" ? `sent by ${out.delivery.channel}` : out.delivery.status === "test_mode" ? "messaging is in test mode, so nothing was sent yet; the team will follow up" : "could not be sent; the team will follow up";
     }
-    return { recorded: true, property: prop.reference, tenant: tenant.name, term: `${start.toISOString().slice(0, 10)} to ${end.toISOString().slice(0, 10)}`, tenantNotified };
+    return { recorded: true, property: prop.reference, tenant: tenant.name, term: `${start.toISOString().slice(0, 10)} to ${end.toISOString().slice(0, 10)}`, rentPaid, tenantNotified };
   }
 
   private async reportIssue(participantId: string, input: Record<string, unknown>) {
