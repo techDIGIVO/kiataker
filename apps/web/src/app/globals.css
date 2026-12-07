@@ -797,9 +797,15 @@ img {
 .wa-hbtn { margin-left: auto; background: transparent; border: none; color: #fff; font-size: 11.5px; font-weight: 600; opacity: .9; cursor: pointer; padding: 4px 6px; display: inline-flex; align-items: center; }
 .wa-hbtn + .wa-hbtn { margin-left: 2px; }
 .wa-hbtn:hover { opacity: 1; }
-.wa-intro { margin: auto 0 4px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.wa-intro { margin: auto 0 4px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .wa-intro-note { align-self: center; background: #fdf4c5; color: #54656f; font-size: 11.5px; text-align: center; border-radius: 8px; padding: 7px 12px; margin-bottom: 6px; box-shadow: 0 1px 1px rgba(0,0,0,.06); }
-.wa-intro .wa-reply { width: auto; padding: 8px 14px; }
+/* Suggested first messages: on the visitor's side, outlined, so they read as "tap to send". */
+.wa-starter {
+  background: rgba(255,255,255,.6); color: #075e54; border: 1.5px dashed #6fae9f; border-radius: 16px;
+  padding: 7px 13px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.wa-starter:hover { background: #dcf8c6; border-style: solid; }
+.chat-panel .wa-starter { font-size: 14.5px; }
 
 /* Floating "Chat with Kiataker" panel */
 .chat-launcher-btn {

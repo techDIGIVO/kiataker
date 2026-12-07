@@ -5,7 +5,7 @@ import { LogoMark } from "./brand";
 import { CHAT_SYNC_EVENT, ChatError, chatSessionId, loadThread, resetChatSession, sendChat, type ChatButton, type ChatItem } from "@/lib/chat";
 
 const WHATSAPP_LINK = "https://wa.me/2349065009370?text=" + encodeURIComponent("Hello Kiataker");
-const STARTERS = ["Hello 👋", "I want to add my property", "How much does it cost?"];
+const STARTERS = ["Hello 👋", "What does Kiataker do?", "How much does it cost?"];
 
 interface Msg { side: "in" | "out"; text: string; buttons?: ChatButton[]; items?: ChatItem[]; listLabel?: string; time: string }
 
@@ -128,9 +128,9 @@ export function WhatsAppSim({ maxWidth = 340, variant = "phone", onClose }: { ma
       <div className="wa-chat" ref={chatRef} style={{ justifyContent: "flex-start", overflowY: "auto" }}>
         {msgs.length === 0 && !busy && (
           <div className="wa-intro">
-            <div className="wa-intro-note">Say hello to Kiataker 👋<br />Ask a question, or tell us about your property.</div>
+            <div className="wa-intro-note">Say hello to Kiataker 👋<br />Tap a message below to send it, or type your own.</div>
             {STARTERS.map((s) => (
-              <button key={s} className="wa-reply" onClick={() => send({ text: s })}>{s}</button>
+              <button key={s} className="wa-starter" onClick={() => send({ text: s })}>{s}</button>
             ))}
           </div>
         )}
