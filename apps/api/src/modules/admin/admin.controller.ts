@@ -55,6 +55,12 @@ export class AdminController {
     return this.admin.landlords();
   }
 
+  /** Every property, newest first, with its kind, landlord, occupancy and current tenant. */
+  @Get("board/properties")
+  properties() {
+    return this.admin.propertiesBoard();
+  }
+
   /** Landlord 360: what they told the agent, their contacts, properties, tenancies and chats. */
   @Get("landlords/:id")
   landlord(@Param("id") id: string) {

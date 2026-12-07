@@ -11,7 +11,7 @@ const NAV: { group: string; items: { key: string; label: string; href?: string; 
     items: [
       { key: "overview", label: "Overview", href: "/admin" },
       { key: "landlords", label: "Landlords", href: "/admin/landlords" },
-      { key: "buildings", label: "Buildings", href: "/admin/buildings" },
+      { key: "properties", label: "Properties", href: "/admin/properties" },
       { key: "intake", label: "Bulk intake", href: "/admin/intake" },
       { key: "originations", label: "New tenancies", href: "/admin/originations" },
       { key: "condition", label: "Condition checks", href: "/admin/condition" },

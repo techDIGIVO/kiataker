@@ -53,7 +53,7 @@ export default function BuildingsBoard() {
   const mixed = rows.filter((b) => b.mixedUse).length;
 
   return (
-    <AdminShell active="buildings" title="Buildings" subtitle="Grouped buildings with more than one unit (GJ-24). A building holding both flats and shops is mixed-use; each unit is governed by its own regime.">
+    <AdminShell active="properties" title="Buildings" subtitle="Grouped buildings with more than one unit (GJ-24). A building holding both flats and shops is mixed-use; each unit is governed by its own regime." actions={<a className="btn btn-outline" style={{ height: 42, fontSize: 14, padding: "0 16px" }} href="/admin/properties">All properties</a>}>
       {error && <Banner tone="warn">{error}</Banner>}
       {notice && <Banner>{notice}</Banner>}
       {loading ? (

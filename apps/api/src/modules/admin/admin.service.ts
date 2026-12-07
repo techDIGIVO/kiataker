@@ -3,6 +3,7 @@ import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { LabelService } from "../../common/read/label.service.js";
 import { CryptoService } from "../../common/crypto/crypto.service.js";
 import { NotFound } from "../../common/errors/domain-errors.js";
+import { propertyCategory } from "./property-category.js";
 
 /**
  * Admin / Command Centre read models (PRD §26, P1-10). Staff run concierge onboarding,
@@ -60,6 +61,33 @@ export class AdminService {
         joinedAt: l.createdAt.toISOString(),
       };
     });
+  }
+
+  /** Properties board: every property with its kind (the board's sub-tabs), in constant queries. */
+  async propertiesBoard() {
+    const props = await this.prisma.property.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 500,
+      include: {
+        participants: { include: { participant: true }, take: 1 },
+        buildingRecord: true,
+        tenancies: { where: { status: { not: "ENDED" } }, orderBy: { createdAt: "desc" }, take: 1, include: { participants: { include: { tenantProfile: true } } } },
+      },
+    });
+    return props.map((p) => ({
+      id: p.id,
+      reference: p.reference,
+      address: p.addressRaw,
+      type: p.type,
+      category: propertyCategory(p.type, p.unitUse),
+      use: p.buildingUse,
+      unit: p.unit,
+      building: p.buildingRecord ? { reference: p.buildingRecord.reference, address: p.buildingRecord.addressRaw } : null,
+      occupancy: p.operatingState,
+      landlord: p.participants[0] ? { id: p.participants[0].participant.id, name: p.participants[0].participant.displayName } : null,
+      tenant: p.tenancies[0]?.participants[0]?.tenantProfile.name ?? null,
+      createdAt: p.createdAt.toISOString(),
+    }));
   }
 
   /** Decrypt a stored contact value; null if it cannot be read. */
