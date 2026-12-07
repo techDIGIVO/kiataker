@@ -724,7 +724,9 @@ img {
 }
 .wa-in { background: #fff; border-top-left-radius: 2px; }
 .wa-out { background: #dcf8c6; border-top-right-radius: 2px; }
-.wa-time { position: absolute; right: 8px; bottom: 3px; font-size: 9px; color: rgba(0, 0, 0, 0.6); }
+.wa-time { position: absolute; right: 8px; bottom: 3px; font-size: 9px; color: rgba(0, 0, 0, 0.6); white-space: nowrap; }
+/* Room for the timestamp under very short messages ("Hi", "Ok"), as WhatsApp does. */
+.wa-bubble:has(.wa-time) { min-width: 58px; }
 .wa-list { min-width: 178px; }
 .wa-list-title { font-weight: 600; font-size: 12px; margin-bottom: 4px; }
 .wa-list-opt {
@@ -823,6 +825,7 @@ img {
 .chat-panel .wa-online { font-size: 12px; }
 .chat-panel .wa-bubble, .chat-panel .wa-reply, .chat-panel .wa-listopt { font-size: 14.5px; }
 .chat-panel .wa-time { font-size: 10px; }
+.chat-panel .wa-bubble:has(.wa-time) { min-width: 66px; }
 .chat-panel .wa-intro-note { font-size: 13px; }
 .chat-panel .wa-input { padding: 9px 10px; }
 .chat-panel .wa-input-live { font-size: 16px; padding: 10px 14px; }
