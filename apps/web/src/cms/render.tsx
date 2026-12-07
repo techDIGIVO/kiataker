@@ -91,11 +91,18 @@ export function BlockView({ block }: { block: Block }) {
 
 /* eslint-disable @next/next/no-img-element */
 
+/** The website chat, opened straight away on arrival (see ChatLauncher). */
+const SITE_CHAT_URL = "https://www.kiataker.ng/#chat";
+
 function HeroBlock({ block }: { block: Block }) {
   const p = block.props;
   const stats: { big: string; small: string }[] = p.stats ?? [];
+  // Until the number is live on WhatsApp, a WhatsApp QR opens the website chat with Kiana instead.
+  const chatOnSite = process.env.CHAT_OPENS_WHATSAPP !== "true" && /wa\.me\/2349065009370/.test(p.primaryHref ?? "");
+  const qrTarget = chatOnSite ? SITE_CHAT_URL : p.primaryHref ?? "";
+  const qrLabel = chatOnSite ? "Scan to chat with Kiana on your phone" : p.qrText ?? "Scan to chat with Kiataker on WhatsApp";
   const qrSrc = p.qr
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=0&data=${encodeURIComponent(p.primaryHref ?? "")}`
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=0&data=${encodeURIComponent(qrTarget)}`
     : null;
   return (
     <section className="hero" style={{ background: sectionStyle(block.style).background, paddingTop: 0, paddingBottom: 0 }}>
@@ -131,8 +138,8 @@ function HeroBlock({ block }: { block: Block }) {
           {qrSrc && (
             <div className="qr-card" style={{ marginTop: 26 }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={qrSrc} alt="Scan to chat with Kiataker on WhatsApp" />
-              <span className="qr-text">{p.qrText ?? "Scan to chat with Kiataker on WhatsApp"}</span>
+              <img src={qrSrc} alt={qrLabel} />
+              <span className="qr-text">{qrLabel}</span>
             </div>
           )}
         </div>

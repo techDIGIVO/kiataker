@@ -33,6 +33,15 @@ export function ChatLauncher() {
     return () => document.removeEventListener("click", onClick);
   }, [enabled]);
 
+  // Arriving at /#chat (the landing page QR code) opens the chat straight away.
+  useEffect(() => {
+    if (!enabled) return;
+    const fromHash = () => window.location.hash === "#chat" && setOpen(true);
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    return () => window.removeEventListener("hashchange", fromHash);
+  }, [enabled]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
@@ -43,7 +52,7 @@ export function ChatLauncher() {
   if (!enabled) return null;
 
   return open ? (
-    <div className="chat-panel-wrap" role="dialog" aria-label="Chat with Kiataker">
+    <div className="chat-panel-wrap" role="dialog" aria-label="Chat with Kiana from Kiataker">
       <WhatsAppSim variant="panel" onClose={() => setOpen(false)} />
     </div>
   ) : (

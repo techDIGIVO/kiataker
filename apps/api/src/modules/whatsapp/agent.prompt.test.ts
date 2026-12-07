@@ -45,10 +45,10 @@ describe("lagosNow", () => {
 describe("onboarding context", () => {
   const newVisitor: AgentRecords = { channel: "web" };
 
-  it("asks a new web visitor what properties they have first, then their name", () => {
+  it("asks a new web visitor how to address them, then whether they want to add a property", () => {
     const gaps = onboardingGaps(newVisitor);
-    expect(gaps[0]).toMatch(/properties for Kiataker to manage/);
-    expect(gaps[1]).toMatch(/name/);
+    expect(gaps[0]).toMatch(/addressed/);
+    expect(gaps[1]).toMatch(/add a property/);
     expect(gaps.some((g) => /phone/.test(g))).toBe(true);
     expect(buildAgentContext(newVisitor, new Date())).toContain("New visitor");
   });

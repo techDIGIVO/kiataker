@@ -117,7 +117,7 @@ export function WhatsAppSim({ maxWidth = 340, variant = "phone", onClose }: { ma
     <>
       <div className="wa-header">
         <span className="wa-avatar"><LogoMark size={20} color="#075E54" /></span>
-        <span className="wa-peer"><span className="wa-name">Kiataker</span><span className="wa-online">{busy ? "typing…" : "online"}</span></span>
+        <span className="wa-peer"><span className="wa-name">Kiana · Kiataker</span><span className="wa-online">{busy ? "typing…" : "online"}</span></span>
         {!offline && msgs.length > 0 && <button className="wa-hbtn" onClick={reset}>New chat</button>}
         {onClose && (
           <button className="wa-hbtn" aria-label="Close chat" onClick={onClose}>
@@ -128,7 +128,7 @@ export function WhatsAppSim({ maxWidth = 340, variant = "phone", onClose }: { ma
       <div className="wa-chat" ref={chatRef} style={{ justifyContent: "flex-start", overflowY: "auto" }}>
         {msgs.length === 0 && !busy && (
           <div className="wa-intro">
-            <div className="wa-intro-note">Say hello to Kiataker 👋<br />Tap a message below to send it, or type your own.</div>
+            <div className="wa-intro-note">Say hello to Kiana from Kiataker 👋<br />Tap a message below to send it, or type your own.</div>
             {STARTERS.map((s) => (
               <button key={s} className="wa-starter" onClick={() => send({ text: s })}>{s}</button>
             ))}
