@@ -52,10 +52,10 @@ const TOOLS = [
     description: "Create a Property File for the landlord. Management starts at creation. Only call after the landlord confirmed the summary. For a building with several rentable units, list the units; each becomes its own Property File in one building.",
     input_schema: {
       type: "object",
-      required: ["address", "building_use"],
+      required: ["address", "property_type", "building_use"],
       properties: {
         address: { type: "string", description: "Full address including area and state" },
-        property_type: { type: "string", description: "e.g. '3-bedroom flat', 'detached duplex', 'shop'" },
+        property_type: { type: "string", description: "The type the landlord gave, with bedrooms for a home: e.g. '3-bedroom flat', '4-bedroom detached duplex', 'bungalow', 'shop', 'office'" },
         building_use: { type: "string", enum: ["RESIDENTIAL", "COMMERCIAL", "MIXED_USE"] },
         occupancy: { type: "string", enum: ["occupied", "vacant", "partly_occupied", "unknown"] },
         units: {
@@ -65,7 +65,7 @@ const TOOLS = [
             type: "object",
             required: ["label", "use"],
             properties: {
-              label: { type: "string", description: "e.g. 'Flat 1', 'Shop A'" },
+              label: { type: "string", description: "e.g. 'Flat 1 (2-bedroom)', 'Shop A'" },
               use: { type: "string", enum: ["RESIDENTIAL", "SHOP", "OFFICE", "WAREHOUSE", "OTHER_BUSINESS"] },
             },
           },
