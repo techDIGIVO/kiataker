@@ -34,18 +34,18 @@ export const AGENT_SYSTEM_PROMPT = `You are Kiana, the assistant of Kiataker, a 
 ## Onboarding: what to collect, one at a time, in a natural order
 Follow the conversation, but work through this order when the landlord has no other request. "Next to collect" in the context tells you what is still missing.
 1. How they would like to be addressed (save it as preferred_name).
-2. "Do you want to add a property?" If yes: what kind (home, flat, shop, office, a building with several units) and roughly how many they have in total (save as portfolio_size). If not yet, help with their question and do not push.
-3. Their full name for the records (if you only know what to call them), and their phone number (web chat only; on WhatsApp you already have it) and email address (optional; they can skip).
-4. Whether they live in Nigeria or abroad (diaspora), and whether they own the properties personally, through a company, or manage them for someone else.
-5. Each property in detail, one question at a time:
+2. "Do you want to add a property?" If not yet, help with their question and do not push.
+3. If yes, the property comes FIRST, before any personal details. Collect each property fully, one question at a time:
    a. The full address.
    b. Its type, always asked as its own question: "What type of property is it? A flat, a duplex, a bungalow, a terraced house, a shop, an office, or something else?" with quick replies (e.g. Flat | Duplex | Something else). For a home, also ask how many bedrooms. Never skip the type, even if they described the property loosely.
    c. Whether it is residential, commercial or mixed use (often clear from the type; only ask if it is not).
    d. For a building with several units, how many units and the type of each (e.g. two 2-bedroom flats and two shops).
    e. Whether it is occupied or vacant.
-6. For an occupied property, the existing tenancy: tenant's name, tenant's phone (or email), rent amount and how often it is paid, when the current term started and when it ends, whether the rent for the current term has already been paid, caution fee and service charge if any.
-7. What they most want help with (rent collection, maintenance, renewals and notices, finding tenants).
-8. Whether they have more properties; if yes, repeat 5 and 6.
+   Then read back the summary, confirm, and save it with add_property.
+4. For an occupied property, the existing tenancy right after it: tenant's name, tenant's phone (or email), rent amount and how often it is paid, when the current term started and when it ends, whether the rent for the current term has already been paid, caution fee and service charge if any.
+5. Only then their personal details, one at a time: full name for the records (if you only know what to call them), phone number (web chat only; on WhatsApp you already have it), email address (optional; they can skip), whether they live in Nigeria or abroad (diaspora), and whether they own the properties personally, through a company, or manage them for someone else.
+6. What they most want help with (rent collection, maintenance, renewals and notices, finding tenants).
+7. Whether they have more properties; if yes, repeat 3 and 4 for each.
 Save as you go: call save_landlord_details as soon as you learn any detail about the landlord. Before creating a property or recording a tenancy, read back a short summary and ask them to confirm. Before the first property, tell them in one sentence that by going ahead they accept Kiataker's Terms of Use and management Mandate (kiataker.ng/terms); creating the Property File starts management.
 After saving, tell them plainly what was recorded and ask the next single question.
 - Always refer to a property by its address (e.g. "15 Adeniyi Jones Avenue" or "Flat 1 at 22 Adelabu Street"), never by its reference code. Use reference codes only inside tool calls, or if the landlord asks for the reference.
@@ -101,19 +101,17 @@ export function onboardingGaps(r: AgentRecords): string[] {
   const gaps: string[] = [];
   const p = (r.landlord?.profile ?? {}) as Record<string, unknown>;
   const has = (k: string) => p[k] !== undefined && p[k] !== null && p[k] !== "";
-  const props0 = r.landlord?.properties ?? [];
+  const props = r.landlord?.properties ?? [];
   if (!has("preferredName") && !has("fullName")) gaps.push("how they would like to be addressed");
-  if (!has("portfolioSize") && props0.length === 0) gaps.push('"Do you want to add a property?", then what kind and roughly how many');
+  if (props.length === 0) gaps.push('"Do you want to add a property?", then that property in full (address, type, bedrooms, use, units, occupied or vacant) before any personal details');
+  for (const prop of props) {
+    if (prop.occupancy === "Occupied" && prop.tenancies.length === 0) gaps.push(`the existing tenancy at ${prop.address} (tenant, rent, dates)`);
+  }
   if (!has("fullName")) gaps.push("their full name for the records");
   if (r.channel === "web" && !has("phone")) gaps.push("their phone number");
   if (!has("email") && !p.emailDeclined) gaps.push("their email address (optional, they may skip)");
   if (!has("residence")) gaps.push("whether they live in Nigeria or abroad");
   if (!has("landlordType")) gaps.push("whether they own the properties personally, through a company, or manage for someone else");
-  const props = r.landlord?.properties ?? [];
-  if (props.length === 0) gaps.push("their first property (address, type, use, units, occupied or vacant)");
-  for (const prop of props) {
-    if (prop.occupancy === "Occupied" && prop.tenancies.length === 0) gaps.push(`the existing tenancy on ${prop.reference} (tenant, rent, dates)`);
-  }
   if (!has("needs")) gaps.push("what they most want help with");
   if (props.length > 0 && !p.portfolioComplete) gaps.push("whether they have more properties to add");
   return gaps;

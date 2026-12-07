@@ -49,6 +49,8 @@ describe("onboarding context", () => {
     const gaps = onboardingGaps(newVisitor);
     expect(gaps[0]).toMatch(/addressed/);
     expect(gaps[1]).toMatch(/add a property/);
+    // Property before personal details.
+    expect(gaps.findIndex((g) => /add a property/.test(g))).toBeLessThan(gaps.findIndex((g) => /full name/.test(g)));
     expect(gaps.some((g) => /phone/.test(g))).toBe(true);
     expect(buildAgentContext(newVisitor, new Date())).toContain("New visitor");
   });
@@ -65,7 +67,7 @@ describe("onboarding context", () => {
     };
     const gaps = onboardingGaps(r);
     expect(gaps.some((g) => /phone number/.test(g))).toBe(false);
-    expect(gaps.some((g) => g.includes("KIA-LAG-000001"))).toBe(true);
+    expect(gaps.some((g) => g.includes("5 Allen Avenue, Ikeja"))).toBe(true);
     expect(buildAgentContext(r, new Date())).toContain("do not ask for it");
   });
 });
