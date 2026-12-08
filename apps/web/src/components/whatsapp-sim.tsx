@@ -2,7 +2,8 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { LogoMark } from "./brand";
-import { CHAT_SYNC_EVENT, ChatError, chatSessionId, loadThread, resetChatSession, sendChat, type ChatButton, type ChatDoc, type ChatItem, type ChatOut } from "@/lib/chat";
+import { CHAT_SYNC_EVENT, ChatError, chatSessionId, loadDocument, loadThread, resetChatSession, sendChat, type ChatButton, type ChatDoc, type ChatDocText, type ChatItem, type ChatOut } from "@/lib/chat";
+import { LegalBody } from "./legal-text";
 
 const WHATSAPP_LINK = "https://wa.me/2349065009370?text=" + encodeURIComponent("Hello Kiataker");
 const STARTERS = ["Hello 👋", "What does Kiataker do?", "How much does it cost?"];
@@ -20,48 +21,79 @@ function fromServer(r: ChatOut, time: string): Msg {
 }
 
 /**
- * A document to accept (the Terms of Use, a Mandate), shown in the chat rather than as a link.
- * It opens like a drop-down; "accept" only works once the reader has scrolled to the end.
+ * A document to accept (the Terms of Use, the Realty Mandate), shown in the chat rather than as a
+ * link, as the onboarding script's screens: the summary, then the full text, which opens like a
+ * drop-down and must be read to the end, then the privacy summary (Terms only), the 18-or-over
+ * tick, and Accept. Not now and I'm under 18 are always available.
  */
 function DocCard({ doc, buttons, onChoose }: { doc: ChatDoc; buttons: ChatButton[]; onChoose: (b: ChatButton) => void }) {
   const [open, setOpen] = useState(false);
+  const [text, setText] = useState<ChatDocText | null>(null);
+  const [failed, setFailed] = useState(false);
   const [readToEnd, setReadToEnd] = useState(false);
+  const [adult, setAdult] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const check = () => {
     const el = boxRef.current;
     if (el && el.scrollTop + el.clientHeight >= el.scrollHeight - 8) setReadToEnd(true);
   };
+  const toggle = () => {
+    setOpen((o) => !o);
+    if (!text) loadDocument(doc.kind).then(setText).catch(() => setFailed(true));
+  };
   useEffect(() => {
-    if (open) check();
-  }, [open]);
-  const [accept, ...others] = buttons;
+    if (open && text) check();
+  }, [open, text]);
+  const accept = buttons.find((b) => b.id.endsWith(":accept"));
+  const others = buttons.filter((b) => b !== accept);
+  const ready = readToEnd && adult;
   return (
     <div className="wa-doc">
-      <button type="button" className="wa-doc-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span>📄 {doc.title}</span>
+      <div className="wa-doc-title">{doc.title}</div>
+      <div className="wa-doc-summary">{doc.summary}</div>
+      <button type="button" className="wa-doc-head" aria-expanded={open} onClick={toggle}>
+        <span>📄 Read the full text, version {doc.version}</span>
         <span aria-hidden="true" className={`wa-doc-chev${open ? " wa-doc-chev-open" : ""}`}>▾</span>
       </button>
       {open && (
         <div className="wa-doc-body" ref={boxRef} onScroll={check} tabIndex={0} aria-label={doc.title}>
-          <p className="wa-doc-intro">{doc.intro}</p>
-          {doc.sections.map((sec) => (
-            <div key={sec.heading} className="wa-doc-sec">
-              <strong>{sec.heading}</strong>
-              <p>{sec.body}</p>
-            </div>
-          ))}
-          <p className="wa-doc-end">{doc.company}. End of document.</p>
+          {failed && <p>Could not load the document. Please try again.</p>}
+          {!text && !failed && <p>Loading…</p>}
+          {text && (
+            <>
+              <LegalBody text={text.preamble} compact />
+              {text.sections.map((sec) => (
+                <div key={sec.heading} className="wa-doc-sec">
+                  <strong>{sec.heading}</strong>
+                  <LegalBody text={sec.body} compact />
+                </div>
+              ))}
+              {doc.privacy && (
+                <div className="wa-doc-sec">
+                  <strong>Your privacy</strong>
+                  <LegalBody text={doc.privacy} compact />
+                </div>
+              )}
+              <p className="wa-doc-end">{doc.company}. End of document.</p>
+            </>
+          )}
         </div>
       )}
       <div className="wa-doc-actions">
+        <div className="wa-doc-line">{doc.acceptLine}</div>
+        <label className="wa-doc-tick">
+          <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> I confirm I am 18 or over.
+        </label>
         {accept && (
-          <button type="button" className="wa-doc-accept" disabled={!readToEnd} onClick={() => onChoose(accept)}>
-            {readToEnd ? accept.title : open ? "Scroll to the end to accept" : "Open and read to accept"}
+          <button type="button" className="wa-doc-accept" disabled={!ready} onClick={() => onChoose(accept)}>
+            {ready ? accept.title : !readToEnd ? (open ? "Scroll to the end to accept" : "Read the full text to accept") : "Tick the box to accept"}
           </button>
         )}
-        {others.map((b) => (
-          <button type="button" key={b.id} className="wa-doc-other" onClick={() => onChoose(b)}>{b.title}</button>
-        ))}
+        <div className="wa-doc-links">
+          {others.map((b) => (
+            <button type="button" key={b.id} className="wa-doc-other" onClick={() => onChoose(b)}>{b.title}</button>
+          ))}
+        </div>
       </div>
     </div>
   );

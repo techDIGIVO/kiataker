@@ -12,7 +12,15 @@ export const CHAT_SYNC_EVENT = "kt-chat-sync";
 
 export interface ChatButton { id: string; title: string }
 export interface ChatItem { id: string; title: string; description?: string }
-export interface ChatDoc { title: string; company: string; intro: string; sections: { heading: string; body: string }[] }
+/** A document to accept, as the chat card shows it; the full text is loaded when the card is opened. */
+export interface ChatDoc { kind: "TERMS_OF_USE" | "MANDATE"; title: string; version: string; company: string; summary: string; acceptLine: string; privacy: string | null }
+export interface ChatDocText { title: string; version: string; company: string; preamble: string; sections: { heading: string; body: string }[] }
+
+export async function loadDocument(kind: ChatDoc["kind"]): Promise<ChatDocText> {
+  const res = await fetch(`${API_BASE}/v1/chat/web/document/${kind}`);
+  if (!res.ok) throw new Error("Could not load the document");
+  return res.json();
+}
 /** `strict`: a fixed-choice question. Only a tap answers it, so the text box waits. */
 export type ChatOut =
   | { type: "text"; text: string }

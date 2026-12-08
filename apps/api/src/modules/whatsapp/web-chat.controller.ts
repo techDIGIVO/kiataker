@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpException, Param, Post, Req } from "@nestjs/
 import type { Request } from "express";
 import { ConversationService } from "./conversation.service.js";
 import { AgentService } from "./agent.service.js";
+import { REALTY_MANDATE, TERMS_OF_USE } from "@kiataker/contracts";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { Public } from "../../common/auth/public.decorator.js";
 import { Conflict } from "../../common/errors/domain-errors.js";
@@ -9,7 +10,8 @@ import { Conflict } from "../../common/errors/domain-errors.js";
 const SESSION_ID = /^[a-f0-9]{32}$/;
 const LINK_CODE = /^[A-Z0-9]{6}$/;
 const MAX_TEXT = 1000;
-const PER_IP_PER_MINUTE = 20;
+// The onboarding script is mostly taps, so a quick landlord sends more messages than a typist.
+const PER_IP_PER_MINUTE = 30;
 
 /**
  * The chat on the website (kiataker.ng). Same conversation engine and agent as WhatsApp, but the
@@ -48,6 +50,14 @@ export class WebChatController {
     const sessionId = this.sessionId(raw);
     const msgs = await this.prisma.messageLog.findMany({ where: { channel: "web", address: `web:${sessionId}` }, orderBy: { at: "asc" }, take: 200 });
     return msgs.map((m) => ({ direction: m.direction, body: m.body, at: m.at.toISOString(), ...(m.payload ? { message: m.payload } : {}) }));
+  }
+
+  /** The full text of a document the chat asks the landlord to accept (the card loads it when opened). */
+  @Get("document/:kind")
+  document(@Param("kind") kind: string) {
+    const doc = kind === "TERMS_OF_USE" ? TERMS_OF_USE : kind === "MANDATE" ? REALTY_MANDATE : null;
+    if (!doc) throw new Conflict("Unknown document");
+    return { title: doc.title, version: doc.version, company: doc.company, preamble: doc.preamble, sections: doc.sections };
   }
 
   private sessionId(raw: unknown): string {

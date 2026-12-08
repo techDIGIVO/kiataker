@@ -29,7 +29,10 @@ export type OutMsg =
   | { type: "text"; text: string }
   | { type: "buttons"; text: string; buttons: { id: string; title: string }[]; strict?: boolean }
   | { type: "list"; text: string; button: string; items: { id: string; title: string; description?: string }[]; strict?: boolean }
-  | { type: "document"; text: string; doc: LegalText; buttons: { id: string; title: string }[] };
+  | { type: "document"; text: string; doc: LegalCard; buttons: { id: string; title: string }[] };
+
+/** What the chat's acceptance card shows; the full text is fetched by kind (GET chat/web/document/:kind). */
+export type LegalCard = Pick<LegalText, "kind" | "title" | "version" | "company" | "summary" | "acceptLine"> & { privacy: string | null };
 
 interface Inbound {
   text?: string;

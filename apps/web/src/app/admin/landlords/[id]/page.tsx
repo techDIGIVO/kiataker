@@ -63,6 +63,9 @@ const LABELS: Record<string, string> = {
   portfolioComplete: "All properties added",
   needs: "Wants help with",
   heardAbout: "How they found us",
+  livesOutsideNigeria: "Lives outside Nigeria",
+  acquisitionSelfReport: "How they first heard (their answer)",
+  under18DeclaredAt: "Said they are under 18",
   serviceRequests: "Service requests",
   notes: "Notes",
   emailDeclined: "Declined to give email",
@@ -76,12 +79,16 @@ function show(key: string, v: unknown): string {
     return v.join(", ");
   }
   if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (key === "acquisitionSelfReport" && v && typeof v === "object") {
+    const r = v as { source?: string; cdcName?: string; cdaName?: string; lgOrLcda?: string; skips?: number };
+    return [r.source?.replace(/_/g, " ").toLowerCase(), r.cdcName && `CDC: ${r.cdcName}`, r.cdaName && `CDA: ${r.cdaName}`, r.lgOrLcda && `in ${r.lgOrLcda}`, !r.source && r.skips ? `skipped ${r.skips}x` : null].filter(Boolean).join(", ");
+  }
   if (key === "residence") return v === "diaspora" ? "Abroad (diaspora)" : "In Nigeria";
   return String(v);
 }
 
 const DOC_NAMES: Record<string, string> = { TERMS_OF_USE: "Terms of Use", MANDATE: "Mandate", PRIVACY_NOTICE: "Privacy notice" };
-const SERVICE_NAMES: Record<string, string> = { LETTING: "Letting (find a tenant)", PROPERTY_MANAGEMENT: "Property management" };
+const SERVICE_NAMES: Record<string, string> = { TENANCY_MANAGEMENT: "Realty Mandate (tenancy)", LETTING: "Realty Mandate (letting)", PROPERTY_MANAGEMENT: "Property management" };
 const useLabel = (u: string) => (u === "MIXED_USE" ? "with shops or open space" : u === "COMMERCIAL" ? "business" : "homes");
 const sourceLabel = (id?: string) => ACQUISITION_SOURCES.find((x) => x.id === id)?.label ?? id ?? "";
 
@@ -209,11 +216,11 @@ export default function Landlord360Page() {
             </Section>
           </div>
 
-          <Section title={`Properties (${l.properties.length})`} subtitle="Each rentable unit is its own Property File. Kiataker manages its tenancies; letting and property management need their own Mandate.">
+          <Section title={`Properties (${l.properties.length})`} subtitle="Each rentable unit is its own Property File, created when the Terms of Use are accepted. Each tenancy and each letting has its own Realty Mandate (KIATAKER REALTY LTD).">
             {l.properties.length === 0 ? (
               <Empty>No properties yet.</Empty>
             ) : (
-              <Table head={["Reference", "Address", "Type", "Use", "Occupancy", "Services", "Created"]}>
+              <Table head={["Reference", "Address", "Type", "Use", "Occupancy", "Realty Mandate", "Created"]}>
                 {l.properties.map((p) => (
                   <tr key={p.id}>
                     <Td mono>{p.reference}{p.building ? <div style={{ fontSize: 11.5, color: "var(--k-text-muted)" }}>in {p.building}</div> : null}</Td>
@@ -225,7 +232,7 @@ export default function Landlord360Page() {
                     <Td>{useLabel(p.use)}</Td>
                     <Td><Tag tone={p.occupancy === "Occupied" ? "ok" : "muted"}>{p.occupancy ?? "Not given"}</Tag></Td>
                     <Td>
-                      <div>Tenancy management</div>
+                      {p.mandates.length === 0 && <span style={{ color: "var(--k-text-muted)" }}>None yet</span>}
                       {p.mandates.map((m, i) => (
                         <div key={i} style={{ marginTop: 4 }}>
                           <Tag tone={m.status === "ACTIVE" ? "ok" : "muted"}>{SERVICE_NAMES[m.service ?? ""] ?? m.service}</Tag>

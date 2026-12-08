@@ -25,6 +25,8 @@ const KINDS: { key: string; label: string }[] = [
   { key: "Bungalow", label: "Bungalows" },
   { key: "Terrace", label: "Terraces" },
   { key: "House", label: "Houses" },
+  { key: "Room", label: "Rooms" },
+  { key: "Short-let", label: "Short-lets" },
   { key: "Shop", label: "Shops" },
   { key: "Office", label: "Offices" },
   { key: "Warehouse", label: "Warehouses" },

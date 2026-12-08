@@ -12,6 +12,12 @@ import { propertyCategory } from "./property-category.js";
  * support and every manual exception. These are read projections for the Operations board
  * and Landlord 360. Each board is a constant number of queries (no per-row reads; §44 P5).
  */
+/** How a landlord says they first heard of Kiataker (script P6.01). */
+const HEARD_ABOUT: Record<string, string> = {
+  CDC: "CDC meeting", CDA: "CDA meeting", KIATAKER_EVENT: "Kiataker event", ONLINE: "Online",
+  ANOTHER_LANDLORD: "Another landlord", FRIEND_OR_FAMILY: "Friend or family", OTHER: "Other",
+};
+
 @Injectable()
 export class AdminService {
   constructor(
@@ -65,7 +71,7 @@ export class AdminService {
         lga: acquisition?.lga ?? null,
         source: acquisition?.source ?? null,
         place: acquisition?.place ?? null,
-        heardAbout: typeof data.heardAbout === "string" ? data.heardAbout : null,
+        heardAbout: typeof data.heardAbout === "string" ? data.heardAbout : HEARD_ABOUT[String((data.acquisitionSelfReport as { source?: string } | undefined)?.source)] ?? null,
         joinedAt: l.createdAt.toISOString(),
       };
     });

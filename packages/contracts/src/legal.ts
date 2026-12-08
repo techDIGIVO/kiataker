@@ -1,9 +1,13 @@
+import { REALTY_MANDATE_MD, TERMS_OF_USE_MD } from "./legal-docs.generated.js";
+
 /**
- * The legal texts a landlord accepts, shared by the website pages and the chat so both show the
- * same words. The platform Terms of Use (KIA TAKER LTD) and the letting Mandate (KIATAKER REALTY
- * LTD) are separate documents with separate acceptances: creating a Property File never
- * activates a Mandate. Changing a text changes its content hash, which records a new version.
- * Draft wording, pending counsel review.
+ * The legal documents a landlord accepts, shared by the website pages and the chat so both show
+ * the same words. The full texts come from legal/*.md (scripts/build-legal.mjs). The Master Terms
+ * of Use (KIA TAKER LTD) are accepted at the last step of adding each property, and create its
+ * Property File(s). The Realty Mandate (KIATAKER REALTY LTD) is accepted separately, at the last
+ * step of adding each tenancy or of a letting. Neither is ever accepted at sign-up, and creating a
+ * Property File never accepts a Mandate. The summaries are the screens of the onboarding script
+ * (P2.70, P3.70, G1.40); [Bracketed] words are filled in when the document is shown.
  */
 
 export interface LegalSection {
@@ -13,105 +17,107 @@ export interface LegalSection {
 
 export interface LegalText {
   kind: "TERMS_OF_USE" | "MANDATE";
+  /** What the landlord sees on the card, e.g. "Kiataker's Terms of Use". */
   title: string;
+  /** The document's own version, e.g. "MT-2026-003". */
+  version: string;
   company: string;
-  intro: string;
+  /** The short summary shown first (script screen 1). May hold [placeholders]. */
+  summary: string;
+  /** The document's header and opening paragraphs. */
+  preamble: string;
+  sections: LegalSection[];
+  /** The privacy summary shown after the Terms, for information only (not part of the hash). */
+  privacy?: string;
+  /** The line above "Accept" (script screen 3). May hold [placeholders]. */
+  acceptLine: string;
+}
+
+interface Parsed {
+  title: string;
+  version: string;
+  preamble: string;
   sections: LegalSection[];
 }
 
+/** Split a document into its header and its "## " sections; horizontal rules are dropped. */
+function parse(md: string): Parsed {
+  const lines = md.replace(/\r\n/g, "\n").split("\n");
+  const title = (lines.shift() ?? "").replace(/^#\s*/, "").trim();
+  const text = lines.filter((l) => l.trim() !== "---").join("\n");
+  const [head, ...rest] = text.split(/\n(?=## )/);
+  const version = /\*\*Version:\*\*\s*([A-Z0-9-]+)/.exec(head ?? "")?.[1] ?? "";
+  const sections = rest.map((chunk) => {
+    const [first, ...body] = chunk.split("\n");
+    return { heading: first!.replace(/^##\s*/, "").trim(), body: body.join("\n").trim() };
+  });
+  return { title, version, preamble: (head ?? "").trim(), sections };
+}
+
+const terms = parse(TERMS_OF_USE_MD);
+const privacy = terms.sections.find((s) => s.heading === "PRIVACY SUMMARY");
+const mandate = parse(REALTY_MANDATE_MD);
+
 export const TERMS_OF_USE: LegalText = {
   kind: "TERMS_OF_USE",
-  title: "Kiataker Terms of Use",
+  title: "Kiataker's Terms of Use",
+  version: terms.version,
   company: "KIA TAKER LTD",
-  intro:
-    "These terms govern your use of Kiataker, the platform of KIA TAKER LTD (RC 9700315). Please read them to the end. Accepting them lets you add your properties and tenancies. It does not appoint anyone to manage or let your property.",
-  sections: [
-    {
-      heading: "1. What Kiataker does",
-      body: "Kiataker helps you manage the tenancies on your properties. We keep a record of each property and tenancy as you state it, confirm the details with your tenant, remind you and your tenant of rent due dates, renewals and notices, tell you what needs your decision, and keep a dated history of every step.",
-    },
-    {
-      heading: "2. You stay in charge",
-      body: "You are the landlord named in each record and you keep every decision. Kiataker never approves a payment, a notice, a signature or a legal step for you. We prepare, remind and record; you decide.",
-    },
-    {
-      heading: "3. Letting and property management are separate services",
-      body: "Finding a tenant (letting) and bespoke property management are provided by KIATAKER REALTY LTD under a separate Mandate. You will only be asked to accept a Mandate if you request one of those services, and its scope and fees will be shown to you before you accept. Adding a property to Kiataker does not appoint KIATAKER REALTY LTD.",
-    },
-    {
-      heading: "4. Your money",
-      body: "Rent goes directly to your own bank account through a licensed payment partner. Kiataker never holds rent, a Caution Fee (security deposit under the Lagos State Tenancy Law) or any other customer money.",
-    },
-    {
-      heading: "5. Fees",
-      body: "There is no subscription, sign-up fee or charge for records. Property Files, tenancy records, tenant confirmation, standard notices and agreements, receipts and history are free. Our tenancy management fee is 5% of rent, earned only when rent is actually received. Repairs arranged through Kiataker Konnect carry a 10% service fee on the provider's work. Any other fee is shown to you before you agree to it.",
-    },
-    {
-      heading: "6. Accurate information",
-      body: "You confirm that what you tell us about your properties, tenancies and tenants is accurate, and that you have the right to act for each property you add, on the basis you choose. Kiataker records that basis. It does not determine or certify legal title.",
-    },
-    {
-      heading: "7. Your tenants",
-      body: "When you record a tenancy, we may contact the tenant to confirm the details. The tenant does not need an account and can confirm, dispute or correct only their own information.",
-    },
-    {
-      heading: "8. Your data",
-      body: "We use your information and your tenants' information only to provide the service, in line with the Nigeria Data Protection Act 2023. We do not sell personal data. You can ask us for a copy of your data or ask us to erase it, subject to records we must keep by law.",
-    },
-    {
-      heading: "9. Records and evidence",
-      body: "Records are dated and kept as evidence. Corrections are added as new entries rather than deleting what came before, so the history of each property stays complete.",
-    },
-    {
-      heading: "10. Acceptable use",
-      body: "You agree to use Kiataker lawfully and not to misrepresent a property, a tenancy or a person. We may suspend an account that is used to mislead or harm others.",
-    },
-    {
-      heading: "11. Ending your use",
-      body: "You can stop using Kiataker at any time. Fees already earned remain payable. Records already created are kept for as long as the law requires.",
-    },
-    {
-      heading: "12. Changes and governing law",
-      body: "If these terms change, we will tell you and ask you to accept the new version before you continue. These terms are governed by the laws of the Federal Republic of Nigeria.",
-    },
-  ],
+  summary: [
+    "These Terms explain how you can use Kiataker and what each of us does. In short:",
+    "• Kiataker keeps your property details and tenancy records in one place.\n• You stay in control of decisions about your property.\n• Adding a property and managing your tenancies on Kiataker are free. You pay only when you use a paid service, and you see the price before you confirm: a notice costs ₦1,000.\n• Your details stay private. We never share your phone number, email or bank details with tenants.\n• Your tenant pays rent through Kiataker into a Paystack instant account, and the money settles straight into the bank account you choose. Kiataker never holds it.",
+    "When you accept, we'll create [Files for the property]. When you record a tenancy, you'll review the Kiataker Realty Mandate for that tenancy separately.",
+  ].join("\n\n"),
+  preamble: terms.preamble,
+  sections: terms.sections.filter((s) => s !== privacy),
+  // The summary's own first paragraph says how it is used; the landlord sees the rest.
+  privacy: privacy?.body.split("\n\n").slice(1).join("\n\n"),
+  acceptLine: "Kiataker's Terms of Use, version [Version]. When you're ready, tap Accept and we'll create [Files for the property].",
 };
 
-export const LETTING_MANDATE: LegalText = {
-  kind: "MANDATE",
-  title: "Letting Mandate: KIATAKER REALTY LTD",
+const mandateBase = {
+  kind: "MANDATE" as const,
+  title: "Kiataker Realty Mandate",
+  version: mandate.version,
   company: "KIATAKER REALTY LTD",
-  intro:
-    "You asked Kiataker to find a tenant for your property. That service needs your authority, so it is provided by KIATAKER REALTY LTD under this Mandate. Please read it to the end. It covers only the property you chose and only the letting service below.",
-  sections: [
-    {
-      heading: "1. What you authorise",
-      body: "You appoint KIATAKER REALTY LTD to find a tenant for the property you chose: advertise it, answer enquiries, arrange viewings, collect applications and screen prospective tenants, and prepare the tenancy agreement for your approval.",
-    },
-    {
-      heading: "2. What stays your decision",
-      body: "You choose the tenant. You approve the rent, the terms and the tenancy agreement before anything is signed. KIATAKER REALTY LTD never accepts a tenant, signs, or agrees terms on your behalf without your approval.",
-    },
-    {
-      heading: "3. Fees",
-      body: "Letting fee: 5% of the first rent period's rent, earned only when a tenant you approved signs the tenancy and the first rent is received. Together with the 5% tenancy management fee, the first period costs 10% in total; later periods are 5%. There is nothing to pay if no tenant is found.",
-    },
-    {
-      heading: "4. Money",
-      body: "Rent and any Caution Fee (security deposit under the Lagos State Tenancy Law) go directly to your own bank account through a licensed payment partner. KIATAKER REALTY LTD never holds them.",
-    },
-    {
-      heading: "5. Duration and ending",
-      body: "This Mandate starts when you accept it and ends when the tenancy is signed, or earlier if you withdraw it. You can withdraw it at any time by telling us in chat; a fee is only due for a tenant you have already approved.",
-    },
-    {
-      heading: "6. Not property management",
-      body: "This Mandate does not appoint KIATAKER REALTY LTD to manage the property. Property management is a bespoke service with its own scope and fees, agreed with you separately.",
-    },
-  ],
+  preamble: mandate.preamble,
+  sections: mandate.sections,
 };
 
-/** The full text, in the order shown, for hashing and for channels that send plain text. */
+/** The Realty Mandate for one tenancy (script P3.70). */
+export const REALTY_MANDATE: LegalText = {
+  ...mandateBase,
+  summary: [
+    "This Mandate is between you and KIATAKER REALTY LTD, for one tenancy: [Tenant names] at [Unit label], [Property address].\nYou're adding it as: [Basis label].",
+    "What Kiataker Realty does for this tenancy\n• Keeps the tenancy record and Property Timeline up to date\n• Notifies your tenant and records delivery\n• Reminds you and your tenant about rent and other key dates\n• Issues rent and caution fee receipts in your name\n• Arranges a condition check every 4 months\n• Coordinates repairs through Konnect, only with your approval\n• Issues a notice only when you instruct one",
+    "You remain in control. We act on your decisions. Your tenant pays rent through Kiataker into a Paystack instant account for this tenancy, and the money settles straight into the bank account you choose. Kiataker never holds it.",
+    "Fees\n• Managing this tenancy on Kiataker: free, including the standard tenancy agreement form\n• Formal notice: ₦1,000 each, paid by you, only when you instruct one\n• Other services you may choose later, such as close-out: you see the price before you confirm\n• Agency fees: none on this tenancy. When Kiataker Realty finds a new tenant, that tenant pays the Agency fees (10% of the rent)\n• Repairs through Konnect: you pay the Quote price you approved, and nothing is added to it",
+  ].join("\n\n"),
+  acceptLine: "Kiataker Realty Mandate, version [Version], for [Tenant names] at [Unit label]. When you're ready, tap Accept and we'll notify [Tenant names].",
+};
+
+/** The Realty Mandate for a letting, with the Letting Instructions and Agency fees (script G1.40). */
+export const REALTY_MANDATE_LETTING: LegalText = {
+  ...mandateBase,
+  title: "Letting Instructions and Kiataker Realty Mandate",
+  summary: [
+    "Letting Instructions\n[Letting answers]",
+    "Your new tenant pays rent and the caution fee through Kiataker, into a Paystack instant account for this tenancy. The money settles straight into the bank account you choose; Kiataker never holds it. You approve who moves in.",
+    "Fees and what we do\nManaging your tenancy on Kiataker: free, including the standard tenancy agreement form. A notice costs ₦1,000, paid by you, only when you instruct one. Any visit charge is shown for your approval first. When Kiataker Realty finds your tenant, the new tenant pays Agency fees of 10% of the rent; you pay no Agency fees. When you accept, you consent to Kiataker Realty collecting them from the new tenant. Kiataker Realty acts for you, and provides the new tenant the services in their Tenancy Services Agreement. We arrange viewings only with prequalified prospects, and the exact address is shared only then. You tell us of any change to the unit or to your basis for letting it.",
+  ].join("\n\n"),
+  acceptLine: "Letting Instructions and Kiataker Realty Mandate for letting, version [Version], for [Unit label]. When you're ready, tap Accept.",
+};
+
+/** Fill the [placeholders] of a document's summary and accept line for one property or tenancy. */
+export function fillLegal(doc: LegalText, values: Record<string, string>): LegalText {
+  const fill = (s: string) => s.replace(/\[([A-Za-z ]+)\]/g, (m, key: string) => (key === "Version" ? doc.version : values[key] ?? m));
+  return { ...doc, summary: fill(doc.summary), acceptLine: fill(doc.acceptLine) };
+}
+
+/**
+ * The accepted text, for its content hash: the full document only. The summary and the privacy
+ * summary are not part of the document, as the Terms say.
+ */
 export function legalPlainText(doc: LegalText): string {
-  return [doc.title, doc.intro, ...doc.sections.map((s) => `${s.heading}\n${s.body}`)].join("\n\n");
+  return [doc.preamble, ...doc.sections.map((s) => `## ${s.heading}\n${s.body}`)].join("\n\n");
 }

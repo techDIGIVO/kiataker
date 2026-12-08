@@ -27,3 +27,27 @@ export const ACQUISITION_SOURCES = [
   { id: "online", label: "Online campaign" },
   { id: "other", label: "Other" },
 ] as const;
+
+/** The LCDAs carved out of each Lagos LGA, for asking the LCDA once the LGA is known (script P2.23). */
+export const LAGOS_LCDAS_BY_LGA: Record<(typeof LAGOS_LGAS)[number], string[]> = {
+  "Agege": ["Orile-Agege"],
+  "Ajeromi-Ifelodun": ["Ifelodun"],
+  "Alimosho": ["Agbado/Oke-Odo", "Ayobo-Ipaja", "Egbe-Idimu", "Igando-Ikotun", "Mosan-Okunola"],
+  "Amuwo-Odofin": ["Oriade"],
+  "Apapa": ["Apapa-Iganmu"],
+  "Badagry": ["Badagry West", "Olorunda"],
+  "Epe": ["Eredo", "Ikosi-Ejinrin"],
+  "Eti-Osa": ["Eti-Osa East", "Ikoyi-Obalende", "Iru-Victoria Island"],
+  "Ibeju-Lekki": ["Lekki"],
+  "Ifako-Ijaiye": ["Ojokoro"],
+  "Ikeja": ["Ojodu", "Onigbongbo"],
+  "Ikorodu": ["Igbogbo-Baiyeku", "Ijede", "Ikorodu North", "Ikorodu West", "Imota"],
+  "Kosofe": ["Agboyi-Ketu", "Ikosi-Isheri"],
+  "Lagos Island": ["Lagos Island East"],
+  "Lagos Mainland": ["Yaba"],
+  "Mushin": ["Odi-Olowo/Ojuwoye"],
+  "Ojo": ["Iba", "Oto-Awori"],
+  "Oshodi-Isolo": ["Ejigbo", "Isolo"],
+  "Shomolu": ["Bariga"],
+  "Surulere": ["Coker-Aguda", "Itire-Ikate"],
+};

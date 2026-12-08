@@ -45,13 +45,9 @@ describe("lagosNow", () => {
 describe("onboarding context", () => {
   const newVisitor: AgentRecords = { channel: "web" };
 
-  it("asks a new web visitor how to address them, then whether they want to add a property", () => {
+  it("starts a new visitor at the script's first hello", () => {
     const gaps = onboardingGaps(newVisitor);
-    expect(gaps[0]).toMatch(/addressed/);
-    expect(gaps[1]).toMatch(/add a property/);
-    // Property before personal details.
-    expect(gaps.findIndex((g) => /add a property/.test(g))).toBeLessThan(gaps.findIndex((g) => /full name/.test(g)));
-    expect(gaps.some((g) => /phone/.test(g))).toBe(true);
+    expect(gaps[0]).toMatch(/P1\.01 first hello/);
     expect(buildAgentContext(newVisitor, new Date())).toContain("New visitor");
   });
 
@@ -61,13 +57,13 @@ describe("onboarding context", () => {
       phone: "+2348031234567",
       landlord: {
         displayName: "Ada Obi",
-        profile: { fullName: "Ada Obi", email: "ada@example.com", residence: "nigeria", landlordType: "individual" },
+        profile: { fullName: "Ada Obi", email: "ada@example.com", livesOutsideNigeria: false },
         properties: [{ reference: "KIA-LAG-000001", address: "5 Allen Avenue, Ikeja", type: "3-bedroom flat", use: "RESIDENTIAL", occupancy: "Occupied", building: null, tenancies: [] }],
       },
     };
     const gaps = onboardingGaps(r);
     expect(gaps.some((g) => /phone number/.test(g))).toBe(false);
-    expect(gaps.some((g) => g.includes("5 Allen Avenue, Ikeja"))).toBe(true);
+    expect(gaps.some((g) => g.includes("Record a tenancy for 5 Allen Avenue, Ikeja"))).toBe(true);
     expect(buildAgentContext(r, new Date())).toContain("do not ask for it");
   });
 });
