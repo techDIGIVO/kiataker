@@ -47,6 +47,19 @@ interface DraftUnit {
   occupancy: string;
 }
 
+/**
+ * A live event (e.g. a CDC meeting) the team switches on in the admin (Field links). While it is
+ * on, new conversations are welcomed to it and Kiana pursues its objectives in conversation.
+ */
+export interface EventBrief {
+  active: boolean;
+  /** How Kiana names it, e.g. "the Kiataker meeting with the Community Development Council of the Ifako-Ijaiye LCDA". */
+  title: string;
+  /** The LG or LCDA it is held in, recorded as where these landlords were met. */
+  lga: string;
+}
+export const EVENT_SETTING = "agent.event";
+
 export const REALTY_COMPANY = "KIATAKER REALTY LTD";
 const ACCEPT = "accept";
 const NOT_NOW = "not_now";
@@ -77,6 +90,11 @@ const TOOLS = [
         full_name: { type: "string", description: "Their full name (P1.04)" },
         heard_about_cdc_name: { type: "string", description: "The CDC's name, after they tapped CDC meeting (P6.02)" },
         heard_about_cda_name: { type: "string", description: "The CDA's name, after they tapped CDA meeting (P6.03)" },
+        cda_member: { type: "boolean", description: "Whether they belong to a Community Development Association (CDA)" },
+        cda_name: { type: "string", description: "The CDA they belong to, as they name it" },
+        cda_roles: { type: "string", description: "The roles or positions they hold in their CDA, in their words (e.g. Chairman, Secretary, member)" },
+        cda_visit_requested: { type: "boolean", description: "Whether they would like the Kiataker team to visit their CDA" },
+        cda_visit_notes: { type: "string", description: "Anything about the visit: best day or time, who to contact, the CDA's meeting place" },
         phone: { type: "string", description: "Their phone number as given" },
         email: { type: "string" },
         email_declined: { type: "boolean", description: "True if they chose not to give an email" },
@@ -276,7 +294,9 @@ export class AgentService {
 
     // Built once per reply: the system prompt must not change between tool rounds, because the
     // model's signed thinking blocks are bound to it. Tool results report what was saved.
-    const context = buildAgentContext({ ...(await this.records(channel, address, participantId, state)), justRecorded }, new Date());
+    const event = await this.event();
+    if (event) await this.setAcquisition(channel, address, { lga: event.lga, source: "cdc", place: event.title, event: true, at: new Date().toISOString() });
+    const context = buildAgentContext({ ...(await this.records(channel, address, participantId, state)), justRecorded, ...(event ? { event } : {}) }, new Date());
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       const res = await this.callClaude(cfg, context, messages);
       const content = res.content as ContentBlock[];
@@ -323,14 +343,25 @@ export class AgentService {
   async tagAcquisition(channel: ChatChannel, address: string, code: string): Promise<void> {
     const link = await this.prisma.acquisitionLink.findUnique({ where: { code: code.toUpperCase() } });
     if (!link?.active) return;
-    const acquisition = { code: link.code, lga: link.lga, source: link.source, place: link.place, at: new Date().toISOString() };
+    await this.setAcquisition(channel, address, { code: link.code, lga: link.lga, source: link.source, place: link.place, at: new Date().toISOString() });
+  }
+
+  /** The event switched on in the admin, if any. */
+  async event(): Promise<EventBrief | null> {
+    const row = await this.prisma.setting.findUnique({ where: { key: EVENT_SETTING } });
+    const e = row?.value as EventBrief | undefined;
+    return e?.active && e.title ? e : null;
+  }
+
+  /** Where this conversation's landlord was met. The first tag wins. */
+  private async setAcquisition(channel: ChatChannel, address: string, acquisition: Record<string, unknown>): Promise<void> {
     const row = await this.prisma.conversationSession.findUnique({ where: { channel_address: { channel, address } } });
     const data = (row?.data as Record<string, unknown> | null) ?? {};
     if (!data.acquisition) {
       await this.prisma.conversationSession.upsert({
         where: { channel_address: { channel, address } },
         update: { data: { ...data, acquisition } as object },
-        create: { channel, address, data: { acquisition } },
+        create: { channel, address, data: { acquisition } as object },
       });
     }
     const participantId = await this.findParticipant(channel, address);
@@ -641,6 +672,11 @@ export class AgentService {
       next.livesOutsideNigeria = input.lives_outside_nigeria;
       next.residence = input.lives_outside_nigeria ? "diaspora" : "nigeria";
     }
+    const cda = { ...((current.cda as Record<string, unknown> | undefined) ?? {}) };
+    if (typeof input.cda_member === "boolean") cda.member = input.cda_member;
+    if (typeof input.cda_visit_requested === "boolean") cda.visitRequested = input.cda_visit_requested;
+    for (const [from, to] of [["cda_name", "name"], ["cda_roles", "roles"], ["cda_visit_notes", "visitNotes"]] as const) if (str(from)) cda[to] = str(from)!.slice(0, 300);
+    if (Object.keys(cda).length) next.cda = { ...cda, at: new Date().toISOString() };
     for (const [from, to] of [["heard_about_cdc_name", "cdcName"], ["heard_about_cda_name", "cdaName"]] as const) {
       if (str(from)) next.acquisitionSelfReport = { ...((next.acquisitionSelfReport as Record<string, unknown> | undefined) ?? {}), [to]: str(from)!.slice(0, 100) };
     }

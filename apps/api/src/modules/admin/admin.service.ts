@@ -108,10 +108,31 @@ export class AdminService {
 
   /** Field links with how many landlords came in through each, and landlords per LG or LCDA. */
   async acquisitionLinks() {
-    const [links, profiles] = await Promise.all([
+    const [links, profiles, eventRow] = await Promise.all([
       this.prisma.acquisitionLink.findMany({ orderBy: { createdAt: "desc" }, take: 500 }),
-      this.prisma.landlordProfile.findMany({ select: { data: true }, take: 20000 }),
+      this.prisma.landlordProfile.findMany({ select: { participantId: true, data: true, updatedAt: true }, take: 20000 }),
+      this.prisma.setting.findUnique({ where: { key: "agent.event" } }),
     ]);
+    // Landlords who asked the team to visit their CDA, newest first.
+    const visits = profiles
+      .map((p) => ({ p, cda: ((p.data as Record<string, unknown> | null) ?? {}).cda as Record<string, unknown> | undefined }))
+      .filter((x) => x.cda?.member !== undefined || x.cda?.name);
+    const names = new Map(
+      (await this.prisma.participant.findMany({ where: { id: { in: visits.map((v) => v.p.participantId) } }, select: { id: true, displayName: true } })).map((x) => [x.id, x.displayName]),
+    );
+    const cdaContacts = visits
+      .map(({ p, cda }) => ({
+        landlordId: p.participantId,
+        name: names.get(p.participantId) ?? "Landlord",
+        phone: this.reveal(((p.data as Record<string, unknown> | null) ?? {}).phone),
+        member: cda?.member ?? null,
+        cda: cda?.name ?? null,
+        roles: cda?.roles ?? null,
+        visitRequested: cda?.visitRequested ?? null,
+        visitNotes: cda?.visitNotes ?? null,
+        at: (cda?.at as string | undefined) ?? p.updatedAt.toISOString(),
+      }))
+      .sort((a, b) => String(b.at).localeCompare(String(a.at)));
     const byCode = new Map<string, number>();
     const byLga = new Map<string, number>();
     for (const p of profiles) {
@@ -122,7 +143,21 @@ export class AdminService {
     return {
       links: links.map((l) => ({ id: l.id, code: l.code, lga: l.lga, source: l.source, place: l.place, note: l.note, active: l.active, createdAt: l.createdAt.toISOString(), landlords: byCode.get(l.code) ?? 0 })),
       byLga: [...byLga.entries()].map(([lga, landlords]) => ({ lga, landlords })).sort((a, b) => b.landlords - a.landlords),
+      event: (eventRow?.value as { active?: boolean; title?: string; lga?: string } | undefined) ?? { active: false, title: "", lga: "" },
+      cdaContacts,
     };
+  }
+
+  /** Switch the live event on or off (Kiana welcomes people to it and asks about their CDA). */
+  async setEvent(staffId: string, body: { active?: unknown; title?: unknown; lga?: unknown }) {
+    const value = {
+      active: body.active === true,
+      title: typeof body.title === "string" ? body.title.trim().slice(0, 200) : "",
+      lga: typeof body.lga === "string" ? body.lga.trim().slice(0, 80) : "",
+    };
+    if (value.active && (!value.title || !value.lga)) throw new Conflict("Enter the event's name and its LG or LCDA");
+    await this.prisma.setting.upsert({ where: { key: "agent.event" }, update: { value, author: staffId }, create: { key: "agent.event", value, author: staffId } });
+    return value;
   }
 
   async createAcquisitionLink(staffId: string, body: { lga?: unknown; source?: unknown; place?: unknown; note?: unknown }) {

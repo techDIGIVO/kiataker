@@ -64,6 +64,7 @@ const LABELS: Record<string, string> = {
   needs: "Wants help with",
   heardAbout: "How they found us",
   livesOutsideNigeria: "Lives outside Nigeria",
+  cda: "Their CDA",
   acquisitionSelfReport: "How they first heard (their answer)",
   under18DeclaredAt: "Said they are under 18",
   serviceRequests: "Service requests",
@@ -79,6 +80,11 @@ function show(key: string, v: unknown): string {
     return v.join(", ");
   }
   if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (key === "cda" && v && typeof v === "object") {
+    const c = v as { member?: boolean; name?: string; roles?: string; visitRequested?: boolean; visitNotes?: string };
+    if (c.member === false) return "Not in a CDA";
+    return [c.name, c.roles && `role: ${c.roles}`, c.visitRequested === true ? "wants a team visit" : c.visitRequested === false ? "no visit for now" : null, c.visitNotes].filter(Boolean).join(", ");
+  }
   if (key === "acquisitionSelfReport" && v && typeof v === "object") {
     const r = v as { source?: string; cdcName?: string; cdaName?: string; lgOrLcda?: string; skips?: number };
     return [r.source?.replace(/_/g, " ").toLowerCase(), r.cdcName && `CDC: ${r.cdcName}`, r.cdaName && `CDA: ${r.cdaName}`, r.lgOrLcda && `in ${r.lgOrLcda}`, !r.source && r.skips ? `skipped ${r.skips}x` : null].filter(Boolean).join(", ");

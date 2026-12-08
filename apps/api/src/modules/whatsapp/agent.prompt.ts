@@ -132,6 +132,8 @@ export interface AgentRecords {
   draft?: Record<string, string>;
   /** What the option they just tapped recorded. */
   justRecorded?: string;
+  /** A live event switched on in the admin (e.g. a CDC meeting). */
+  event?: { title: string; lga: string };
   landlord?: {
     displayName: string;
     profile: Record<string, unknown>;
@@ -213,7 +215,21 @@ export function buildAgentContext(r: AgentRecords, now: Date): string {
     }
   }
   if (r.justRecorded) lines.push("", "## Just recorded (from the option they tapped)", r.justRecorded);
-  const gaps = onboardingGaps(r);
+  if (r.event) {
+    const cda = ((r.landlord?.profile as Record<string, unknown> | undefined)?.cda ?? {}) as Record<string, unknown>;
+    const known = Object.entries(cda).filter(([k]) => k !== "at").map(([k, v]) => `${k} = ${v}`).join(", ");
+    lines.push(
+      "",
+      "## Today's event (overrides P1.01 for this conversation)",
+      `People here are at ${r.event.title} (${r.event.lga}). Many are CDA officials or members, and most are landlords.`,
+      "If you have not greeted them yet, welcome them to the meeting warmly in one or two sentences (in your own words, naming the meeting), say briefly who you are, then ask their name.",
+      "Then, in a natural conversation, find out: (1) whether they belong to a Community Development Association (CDA); (2) which CDA; (3) what role or position they hold in it; (4) whether they would like the Kiataker team to visit their CDA, and if so anything useful for the visit (best day, contact person, meeting place). On the website, also their phone number so the team can arrange it.",
+      "These are goals, not a form: one question per message, follow what they say, answer their questions about Kiataker first, skip what they have already told you, and never re-ask. If they do not belong to a CDA, skip 2 to 4 gracefully. Save each answer as you learn it with save_landlord_details (full_name, cda_member, cda_name, cda_roles, cda_visit_requested, cda_visit_notes, phone). Quick replies (CHOICES) are welcome for yes or no.",
+      "When the four are covered, thank them, say the team will be in touch about the visit if they asked for one, and offer to add their property (P1.08). Do not ask how they heard about Kiataker: they are at this meeting.",
+      known ? `Known so far: ${known}.` : "Nothing about their CDA is known yet.",
+    );
+  }
+  const gaps = r.event && !r.landlord?.properties.length ? [] : onboardingGaps(r);
   lines.push("", "## Next to collect");
   lines.push(gaps.length ? gaps.map((g) => `- ${g}`).join("\n") : "Onboarding is complete. Help with whatever they need.");
   return lines.join("\n");

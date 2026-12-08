@@ -16,9 +16,63 @@ interface Link {
   createdAt: string;
   landlords: number;
 }
+interface EventBrief { active: boolean; title: string; lga: string }
+interface CdaContact {
+  landlordId: string;
+  name: string;
+  phone: string | null;
+  member: boolean | null;
+  cda: string | null;
+  roles: string | null;
+  visitRequested: boolean | null;
+  visitNotes: string | null;
+  at: string;
+}
 interface Board {
   links: Link[];
   byLga: { lga: string; landlords: number }[];
+  event: EventBrief;
+  cdaContacts: CdaContact[];
+}
+
+const DEFAULT_EVENT = "the Kiataker meeting with the Community Development Council of the Ifako-Ijaiye LCDA";
+
+/** Today's event: while it is on, Kiana welcomes everyone who chats to it and asks about their CDA. */
+function EventCard({ current, onSaved }: { current: EventBrief; onSaved: () => void }) {
+  const [title, setTitle] = useState(current.title || DEFAULT_EVENT);
+  const [lga, setLga] = useState(current.lga || "Ifako-Ijaiye");
+  const [note, setNote] = useState("");
+  const save = async (active: boolean) => {
+    setNote("");
+    try {
+      await apiSend("PUT", "/internal/acquisition/event", { active, title, lga });
+      setNote(active ? "Event mode is on." : "Event mode is off.");
+      onSaved();
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+  };
+  const field = { height: 40, borderRadius: 8, border: "1px solid var(--k-border)", padding: "0 10px", fontSize: 14 };
+  return (
+    <Section
+      title={current.active ? "Event mode: ON" : "Event mode"}
+      subtitle="While it is on, everyone who starts a chat is welcomed to this meeting, and Kiana finds out whether they belong to a CDA, which one, their role, and whether they would like our team to visit. Everyone who chats is recorded as met here. Turn it off after the event."
+    >
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, padding: 16, alignItems: "end" }}>
+        <label style={{ display: "grid", gap: 4, fontSize: 13, gridColumn: "1 / -1" }}>The meeting, as Kiana names it
+          <input value={title} onChange={(e) => setTitle(e.target.value)} style={field} />
+        </label>
+        <label style={{ display: "grid", gap: 4, fontSize: 13 }}>LG or LCDA
+          <input list="lagos-places" value={lga} onChange={(e) => setLga(e.target.value)} style={field} />
+        </label>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <button className="btn" style={{ height: 40, fontSize: 14 }} onClick={() => save(true)} disabled={!title.trim() || !lga.trim()}>{current.active ? "Update" : "Turn on"}</button>
+          {current.active && <button className="btn btn-outline" style={{ height: 40, fontSize: 14 }} onClick={() => save(false)}>Turn off</button>}
+          {note && <span style={{ fontSize: 13, color: "var(--k-text-muted)" }}>{note}</span>}
+        </div>
+      </div>
+    </Section>
+  );
 }
 
 const WHATSAPP_NUMBER = "2349065009370";
@@ -130,6 +184,30 @@ export default function FieldLinksPage() {
               <code style={{ wordBreak: "break-all", fontSize: 13 }}>{waUrl(shown)}</code>
             </div>
           </div>
+        </Section>
+      )}
+
+      {board && <EventCard key={`${board.event.active}-${board.event.title}`} current={board.event} onSaved={() => void load()} />}
+
+      {board && (
+        <Section title={`CDA answers (${board.cdaContacts.length})`} subtitle="What people told Kiana about their CDA. Visit requests first to follow up.">
+          {board.cdaContacts.length === 0 ? (
+            <Empty>No CDA answers yet.</Empty>
+          ) : (
+            <Table head={["Name", "Phone", "CDA", "Role", "Visit?", "Notes", "When"]}>
+              {[...board.cdaContacts].sort((a, b) => Number(Boolean(b.visitRequested)) - Number(Boolean(a.visitRequested))).map((c) => (
+                <tr key={c.landlordId}>
+                  <Td><a href={`/admin/landlords/${c.landlordId}`} style={{ fontWeight: 600 }}>{c.name}</a></Td>
+                  <Td mono>{c.phone ?? "On WhatsApp"}</Td>
+                  <Td>{c.member === false ? "Not in a CDA" : c.cda ?? "Not given"}</Td>
+                  <Td>{c.roles ?? "Not given"}</Td>
+                  <Td><Tag tone={c.visitRequested ? "ok" : "muted"}>{c.visitRequested ? "Yes, visit" : c.visitRequested === false ? "No" : "Not asked"}</Tag></Td>
+                  <Td>{c.visitNotes ?? ""}</Td>
+                  <Td>{new Date(c.at).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}</Td>
+                </tr>
+              ))}
+            </Table>
+          )}
         </Section>
       )}
 
