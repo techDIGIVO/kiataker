@@ -4,16 +4,18 @@ export const BuildingUseSchema = z.enum(["RESIDENTIAL", "COMMERCIAL", "MIXED_USE
 export const UnitUseSchema = z.enum(["RESIDENTIAL", "SHOP", "OFFICE", "WAREHOUSE", "OTHER_BUSINESS"]);
 export const PropertyStateSchema = z.enum(["DRAFT", "MANAGED", "TERMINATED"]);
 
-/** Create a Property File. Management starts at this moment (BP-01, GJ-02). */
+/**
+ * Create a Property File. Its tenancies are administered from this moment; no service Mandate is
+ * created or implied (letting and property management are accepted separately, when requested).
+ */
 export const CreatePropertySchema = z.object({
   addressRaw: z.string().min(5).max(240),
   buildingUse: BuildingUseSchema,
   unitUse: UnitUseSchema.optional(),
   building: z.string().max(120).optional(),
   unit: z.string().max(120).optional(),
-  acceptMandate: z.literal(true, {
-    errorMap: () => ({ message: "The Mandate must be accepted to create a Property File" }),
-  }),
+  /** Ignored: kept so older clients that still send it are not rejected. */
+  acceptMandate: z.boolean().optional(),
 });
 export type CreatePropertyInput = z.infer<typeof CreatePropertySchema>;
 

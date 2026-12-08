@@ -472,11 +472,16 @@ model PropertyParticipant {
   @@index([participantId])
 }
 
+/// A service Mandate (e.g. KIATAKER REALTY LTD for letting). Accepted separately, only when the
+/// landlord requests a service that needs that authority; creating a Property File never makes one.
 model Mandate {
   id             String        @id @default(uuid(7))
   propertyId     String
   organisationId String
   termsVersionId String?
+  service        String? // LETTING | PROPERTY_MANAGEMENT
+  scope          Json? // what the landlord asked for (availability, tenant preference, ...)
+  acceptanceId   String? // the TermsAcceptance that accepted this Mandate's text
   status         MandateStatus @default(PENDING_ACCEPTANCE)
   effectiveFrom  DateTime?
   createdAt      DateTime      @default(now())
@@ -1380,4 +1385,19 @@ model MediaAsset {
   height     Int?
   createdAt  DateTime @default(now())
   createdBy  String?
+}
+
+/// A field acquisition link (PRD §3.2): staff tag it with the LG or LCDA and channel where they meet
+/// landlords; anyone who starts a chat from it is recorded against that place.
+model AcquisitionLink {
+  id        String   @id @default(uuid(7))
+  code      String   @unique
+  lga       String // LG or LCDA name
+  source    String // cdc | cda | event | field | online | other
+  place     String? // CDA, venue or community, as staff typed it
+  note      String?
+  active    Boolean  @default(true)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

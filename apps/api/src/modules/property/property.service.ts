@@ -51,7 +51,10 @@ export class PropertyService {
     };
   }
 
-  /** Create a Property File. Management starts at this moment (BP-01, GJ-02). */
+  /**
+   * Create a Property File. Its tenancies are administered on Kiataker from this moment. No service
+   * Mandate is created: letting and property management are accepted separately, when requested.
+   */
   async create(participantId: string, body: unknown): Promise<PropertyDto> {
     const input = validate(CreatePropertySchema, body);
 
@@ -67,7 +70,7 @@ export class PropertyService {
           unitUse: input.unitUse,
           building: input.building,
           unit: input.unit,
-          state: "MANAGED", // creation means management (BP-01)
+          state: "MANAGED", // on Kiataker: tenancies can be recorded and administered
           managedAt: new Date(),
           createdBy: participantId,
         },
@@ -75,19 +78,11 @@ export class PropertyService {
       await tx.propertyParticipant.create({
         data: { propertyId: prop.id, participantId, basis: "PB-01", scope: "whole" },
       });
-      await tx.mandate.create({
-        data: {
-          propertyId: prop.id,
-          organisationId,
-          status: "ACTIVE",
-          effectiveFrom: new Date(),
-        },
-      });
       await tx.propertyTimelineEvent.create({
         data: {
           propertyId: prop.id,
           eventType: "property.managed",
-          summary: "Property File created and management started",
+          summary: "Property File created",
         },
       });
       await this.outbox.emit(tx, "property.created", prop.id, { reference: prop.reference });
@@ -105,8 +100,8 @@ export class PropertyService {
   }
 
   /**
-   * Create a unit that belongs to a grouped building (GJ-24). Same management writes as create()
-   * (participant link, active mandate, timeline, events, audit), but tied to a building and
+   * Create a unit that belongs to a grouped building (GJ-24). Same writes as create()
+   * (participant link, timeline, events, audit; no Mandate), but tied to a building and
    * carrying its own unit use. The caller has already established ownership of the building.
    */
   async createUnit(
@@ -132,7 +127,6 @@ export class PropertyService {
         },
       });
       await tx.propertyParticipant.create({ data: { propertyId: prop.id, participantId, basis: "PB-01", scope: "unit" } });
-      await tx.mandate.create({ data: { propertyId: prop.id, organisationId, status: "ACTIVE", effectiveFrom: new Date() } });
       await tx.propertyTimelineEvent.create({ data: { propertyId: prop.id, eventType: "property.managed", summary: `Unit added to a building (${input.unitUse})` } });
       await this.outbox.emit(tx, "property.created", prop.id, { reference: prop.reference, buildingId: input.buildingId });
       await this.outbox.emit(tx, "property.managed", prop.id, {});

@@ -92,7 +92,7 @@ export default function PropertiesBoard() {
                       {r.building && <div style={{ fontSize: 12, color: "var(--k-text-muted)" }}>In building {r.building.address}</div>}
                       <div style={{ fontSize: 11.5, color: "var(--k-text-muted)", fontFamily: "var(--k-font-mono)" }}>{r.reference}</div>
                     </Td>
-                    <Td>{r.type ?? "Not given"}<div style={{ fontSize: 12, color: "var(--k-text-muted)" }}>{r.use.replace("_", " ").toLowerCase()}</div></Td>
+                    <Td>{r.type ?? "Not given"}<div style={{ fontSize: 12, color: "var(--k-text-muted)" }}>{r.use === "MIXED_USE" ? "with shops or open space" : r.use === "COMMERCIAL" ? "business" : "homes"}</div></Td>
                     <Td>{r.landlord ? <a href={`/admin/landlords/${r.landlord.id}`} style={{ fontWeight: 600 }}>{r.landlord.name}</a> : "None"}</Td>
                     <Td><Tag tone={r.occupancy === "Occupied" ? "ok" : "muted"}>{r.occupancy ?? "Not stated"}</Tag></Td>
                     <Td>{r.tenant ?? "None recorded"}</Td>

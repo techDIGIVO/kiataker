@@ -79,7 +79,7 @@ export class IntakeService {
     let created = 0;
     for (const row of rows) {
       try {
-        const property = await this.properties.create(batch.landlordId, { addressRaw: row.addressRaw, buildingUse: row.buildingUse ?? "RESIDENTIAL", acceptMandate: true });
+        const property = await this.properties.create(batch.landlordId, { addressRaw: row.addressRaw, buildingUse: row.buildingUse ?? "RESIDENTIAL" });
         await this.tenancies.recordExisting(batch.landlordId, {
           propertyId: property.id,
           tenant: { name: row.tenantName },

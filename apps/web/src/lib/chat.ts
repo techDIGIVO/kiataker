@@ -12,10 +12,36 @@ export const CHAT_SYNC_EVENT = "kt-chat-sync";
 
 export interface ChatButton { id: string; title: string }
 export interface ChatItem { id: string; title: string; description?: string }
+export interface ChatDoc { title: string; company: string; intro: string; sections: { heading: string; body: string }[] }
+/** `strict`: a fixed-choice question. Only a tap answers it, so the text box waits. */
 export type ChatOut =
   | { type: "text"; text: string }
-  | { type: "buttons"; text: string; buttons: ChatButton[] }
-  | { type: "list"; text: string; button: string; items: ChatItem[] };
+  | { type: "buttons"; text: string; buttons: ChatButton[]; strict?: boolean }
+  | { type: "list"; text: string; button: string; items: ChatItem[]; strict?: boolean }
+  | { type: "document"; text: string; doc: ChatDoc; buttons: ChatButton[] };
+
+const VIA_KEY = "kt_chat_via";
+
+/**
+ * A field link (kiataker.ng/?via=CODE) tells us which LG or LCDA meeting a visitor came from.
+ * The code is kept for this browser and sent with its messages; the API records it once.
+ */
+export function rememberVia(): void {
+  try {
+    const code = new URLSearchParams(window.location.search).get("via");
+    if (code && /^[A-Za-z0-9]{6}$/.test(code)) localStorage.setItem(VIA_KEY, code.toUpperCase());
+  } catch {
+    /* storage unavailable: the visit is simply not tagged */
+  }
+}
+
+function via(): string | undefined {
+  try {
+    return localStorage.getItem(VIA_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function newSessionId(): string {
   const bytes = new Uint8Array(16);
@@ -45,7 +71,7 @@ export function resetChatSession(): string {
   return id;
 }
 
-export async function loadThread(sessionId: string): Promise<{ direction: string; body: string; at: string }[]> {
+export async function loadThread(sessionId: string): Promise<{ direction: string; body: string; at: string; message?: ChatOut }[]> {
   const res = await fetch(`${API_BASE}/v1/chat/web/thread/${sessionId}`);
   if (!res.ok) return [];
   return res.json();
@@ -61,7 +87,7 @@ export async function sendChat(sessionId: string, input: { text?: string; replyI
   const res = await fetch(`${API_BASE}/v1/chat/web/message`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ sessionId, ...input }),
+    body: JSON.stringify({ sessionId, ...input, via: via() }),
   });
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));

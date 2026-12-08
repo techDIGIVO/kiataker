@@ -1,11 +1,13 @@
 import { Body, Controller, Get, HttpException, Param, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { ConversationService } from "./conversation.service.js";
+import { AgentService } from "./agent.service.js";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { Public } from "../../common/auth/public.decorator.js";
 import { Conflict } from "../../common/errors/domain-errors.js";
 
 const SESSION_ID = /^[a-f0-9]{32}$/;
+const LINK_CODE = /^[A-Z0-9]{6}$/;
 const MAX_TEXT = 1000;
 const PER_IP_PER_MINUTE = 20;
 
@@ -22,17 +24,22 @@ export class WebChatController {
 
   constructor(
     private readonly conversation: ConversationService,
+    private readonly agent: AgentService,
     private readonly prisma: PrismaService,
   ) {}
 
   @Post("message")
-  async message(@Req() req: Request, @Body() body: { sessionId?: string; text?: string; replyId?: string }) {
+  async message(@Req() req: Request, @Body() body: { sessionId?: string; text?: string; replyId?: string; via?: string }) {
     this.limit(req.ip ?? "unknown");
     const sessionId = this.sessionId(body?.sessionId);
     const text = typeof body?.text === "string" ? body.text.trim().slice(0, MAX_TEXT) : undefined;
     const replyId = typeof body?.replyId === "string" ? body.replyId.slice(0, 200) : undefined;
     if (!text && !replyId) throw new Conflict("A message needs some text");
-    return this.conversation.handle(`web:${sessionId}`, { text, replyId });
+    // The field link the visitor arrived by (kiataker.ng/?via=CODE): where the team met them.
+    const via = typeof body?.via === "string" ? body.via.toUpperCase() : "";
+    if (LINK_CODE.test(via)) await this.agent.tagAcquisition("web", `web:${sessionId}`, via);
+    const device = typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : undefined;
+    return this.conversation.handle(`web:${sessionId}`, { text, replyId }, { ip: req.ip, device });
   }
 
   /** The conversation so far, so a reload (or the floating chat) picks up where it left off. */
@@ -40,7 +47,7 @@ export class WebChatController {
   async thread(@Param("sessionId") raw: string) {
     const sessionId = this.sessionId(raw);
     const msgs = await this.prisma.messageLog.findMany({ where: { channel: "web", address: `web:${sessionId}` }, orderBy: { at: "asc" }, take: 200 });
-    return msgs.map((m) => ({ direction: m.direction, body: m.body, at: m.at.toISOString() }));
+    return msgs.map((m) => ({ direction: m.direction, body: m.body, at: m.at.toISOString(), ...(m.payload ? { message: m.payload } : {}) }));
   }
 
   private sessionId(raw: unknown): string {

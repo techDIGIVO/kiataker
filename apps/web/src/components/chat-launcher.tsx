@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { WhatsAppSim } from "./whatsapp-sim";
+import { rememberVia } from "@/lib/chat";
 
 // Links to the business WhatsApp number (header, CMS buttons) and "#chat" open the website chat.
 const CHAT_LINK = /(wa\.me\/2349065009370|api\.whatsapp\.com\/send\?phone=2349065009370)|^#chat$/;
@@ -16,7 +17,10 @@ export function ChatLauncher() {
   const pathname = usePathname() ?? "/";
   const [open, setOpen] = useState(false);
   const [adminHost, setAdminHost] = useState(false);
-  useEffect(() => setAdminHost(window.location.hostname.startsWith("admin.")), []);
+  useEffect(() => {
+    setAdminHost(window.location.hostname.startsWith("admin."));
+    rememberVia();
+  }, []);
   const enabled = process.env.CHAT_OPENS_WHATSAPP !== "true" && !adminHost && !pathname.startsWith("/admin") && pathname !== "/simulator";
 
   useEffect(() => {

@@ -1,8 +1,10 @@
 import { Injectable } from "@nestjs/common";
+import { randomInt } from "node:crypto";
+import { ACQUISITION_SOURCES } from "@kiataker/contracts";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { LabelService } from "../../common/read/label.service.js";
 import { CryptoService } from "../../common/crypto/crypto.service.js";
-import { NotFound } from "../../common/errors/domain-errors.js";
+import { Conflict, NotFound } from "../../common/errors/domain-errors.js";
 import { propertyCategory } from "./property-category.js";
 
 /**
@@ -51,6 +53,8 @@ export class AdminService {
     return list.map((l) => {
       const propertyIds = l.propertyLinks.map((p) => p.propertyId);
       const tenancies = propertyIds.reduce((sum, id) => sum + (byProperty.get(id) ?? 0), 0);
+      const data = (profileBy.get(l.id)?.data as Record<string, unknown> | undefined) ?? {};
+      const acquisition = (data.acquisition as { lga?: string; source?: string; place?: string } | undefined) ?? null;
       return {
         id: l.id,
         displayName: l.displayName,
@@ -58,6 +62,10 @@ export class AdminService {
         properties: propertyIds.length,
         tenancies,
         channel: profileBy.get(l.id)?.channel ?? "whatsapp",
+        lga: acquisition?.lga ?? null,
+        source: acquisition?.source ?? null,
+        place: acquisition?.place ?? null,
+        heardAbout: typeof data.heardAbout === "string" ? data.heardAbout : null,
         joinedAt: l.createdAt.toISOString(),
       };
     });
@@ -90,6 +98,71 @@ export class AdminService {
     }));
   }
 
+  // ---- Field acquisition (PRD §3.2: LG and LCDA, then CDC, then CDA) ----
+
+  /** Field links with how many landlords came in through each, and landlords per LG or LCDA. */
+  async acquisitionLinks() {
+    const [links, profiles] = await Promise.all([
+      this.prisma.acquisitionLink.findMany({ orderBy: { createdAt: "desc" }, take: 500 }),
+      this.prisma.landlordProfile.findMany({ select: { data: true }, take: 20000 }),
+    ]);
+    const byCode = new Map<string, number>();
+    const byLga = new Map<string, number>();
+    for (const p of profiles) {
+      const a = ((p.data as Record<string, unknown> | null) ?? {}).acquisition as { code?: string; lga?: string } | undefined;
+      if (a?.code) byCode.set(a.code, (byCode.get(a.code) ?? 0) + 1);
+      if (a?.lga) byLga.set(a.lga, (byLga.get(a.lga) ?? 0) + 1);
+    }
+    return {
+      links: links.map((l) => ({ id: l.id, code: l.code, lga: l.lga, source: l.source, place: l.place, note: l.note, active: l.active, createdAt: l.createdAt.toISOString(), landlords: byCode.get(l.code) ?? 0 })),
+      byLga: [...byLga.entries()].map(([lga, landlords]) => ({ lga, landlords })).sort((a, b) => b.landlords - a.landlords),
+    };
+  }
+
+  async createAcquisitionLink(staffId: string, body: { lga?: unknown; source?: unknown; place?: unknown; note?: unknown }) {
+    const input = this.acquisitionInput(body);
+    // Six characters, no look-alikes (0/O, 1/I), so a code read aloud or typed from a flyer works.
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
+      try {
+        const link = await this.prisma.acquisitionLink.create({ data: { code, ...input, note: typeof body.note === "string" ? body.note.trim().slice(0, 200) || null : null, createdBy: staffId } });
+        return { id: link.id, code: link.code };
+      } catch {
+        /* code taken: try another */
+      }
+    }
+    throw new Conflict("Could not create a link code. Please try again.");
+  }
+
+  async setAcquisitionLinkActive(id: string, active: boolean) {
+    await this.prisma.acquisitionLink.update({ where: { id }, data: { active } });
+    return { id, active };
+  }
+
+  /** Staff record where they met a landlord (any LG or LCDA name; the list only suggests). */
+  async setLandlordAcquisition(staffId: string, id: string, body: { lga?: unknown; source?: unknown; place?: unknown }) {
+    const input = this.acquisitionInput(body);
+    const row = await this.prisma.landlordProfile.findUnique({ where: { participantId: id } });
+    const data = (row?.data as Record<string, unknown> | undefined) ?? {};
+    const previous = (data.acquisition as Record<string, unknown> | undefined) ?? {};
+    const acquisition = { ...previous, ...input, setBy: staffId, at: new Date().toISOString() };
+    await this.prisma.landlordProfile.upsert({
+      where: { participantId: id },
+      update: { data: { ...data, acquisition } as object },
+      create: { participantId: id, channel: "concierge", data: { acquisition } as object },
+    });
+    return { acquisition };
+  }
+
+  private acquisitionInput(body: { lga?: unknown; source?: unknown; place?: unknown }) {
+    const lga = typeof body.lga === "string" ? body.lga.trim().slice(0, 80) : "";
+    if (!lga) throw new Conflict("Enter the LG or LCDA");
+    const source = typeof body.source === "string" && ACQUISITION_SOURCES.some((s) => s.id === body.source) ? body.source : "other";
+    const place = typeof body.place === "string" ? body.place.trim().slice(0, 120) || null : null;
+    return { lga, source, place };
+  }
+
   /** Decrypt a stored contact value; null if it cannot be read. */
   private reveal(blob: unknown): string | null {
     if (typeof blob !== "string") return null;
@@ -102,7 +175,10 @@ export class AdminService {
 
   /** Landlord 360 (PRD §26): everything on file for one landlord, in a constant number of queries. */
   async landlord(id: string) {
-    const p = await this.prisma.participant.findUnique({ where: { id }, include: { contactPoints: true, termsAcceptances: { orderBy: { acceptedAt: "desc" }, take: 1 } } });
+    const p = await this.prisma.participant.findUnique({
+      where: { id },
+      include: { contactPoints: true, termsAcceptances: { orderBy: { acceptedAt: "desc" }, include: { versions: { include: { termsVersion: { include: { document: true } } } } } } },
+    });
     if (!p || p.kind !== "LANDLORD") throw new NotFound("Landlord not found");
     const [profileRow, links, sessions, buildings] = await Promise.all([
       this.prisma.landlordProfile.findUnique({ where: { participantId: id } }),
@@ -113,7 +189,8 @@ export class AdminService {
           property: {
             include: {
               tenancies: { orderBy: { createdAt: "desc" }, include: { terms: { orderBy: { version: "desc" }, take: 1 }, participants: { include: { tenantProfile: true } } } },
-              timeline: { where: { eventType: "property.details_recorded" }, orderBy: { at: "desc" }, take: 3 },
+              timeline: { where: { eventType: { in: ["property.details_recorded", "service.requested"] } }, orderBy: { at: "desc" }, take: 5 },
+              mandates: { where: { service: { not: null } }, orderBy: { createdAt: "desc" }, include: { organisation: true } },
             },
           },
         },
@@ -146,7 +223,14 @@ export class AdminService {
       status: p.status,
       channel: profileRow?.channel ?? "whatsapp",
       joinedAt: p.createdAt.toISOString(),
-      termsAcceptedAt: p.termsAcceptances[0]?.acceptedAt.toISOString() ?? null,
+      // Each acceptance is its own record: the Terms of Use and any service Mandate are never combined.
+      acceptances: p.termsAcceptances.map((a) => ({
+        at: a.acceptedAt.toISOString(),
+        channel: a.channel,
+        ip: a.ip,
+        documents: a.versions.map((v) => ({ kind: v.termsVersion.document.kind, version: v.termsVersion.version })),
+      })),
+      termsAcceptedAt: p.termsAcceptances.find((a) => a.versions.some((v) => v.termsVersion.document.kind === "TERMS_OF_USE"))?.acceptedAt.toISOString() ?? null,
       contacts,
       profile: data,
       properties: links.map(({ property: pr }) => ({
@@ -162,6 +246,7 @@ export class AdminService {
         state: pr.state,
         createdAt: pr.createdAt.toISOString(),
         notes: pr.timeline.map((t) => t.summary),
+        mandates: pr.mandates.map((m) => ({ service: m.service, company: m.organisation.legalName, status: m.status, scope: m.scope, from: m.effectiveFrom?.toISOString() ?? null })),
         tenancies: pr.tenancies.map((t) => {
           const term = t.terms[0];
           const tenant = t.participants[0]?.tenantProfile;

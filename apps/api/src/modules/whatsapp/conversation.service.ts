@@ -21,12 +21,15 @@ import { DocumentsService } from "../documents/documents.service.js";
 import { env } from "../../common/config/env.js";
 import { readAmount, readContact, normalizePhone, displayPhone } from "./chat-input.util.js";
 import type { NotifyResult } from "../tenancy/tenancy.service.js";
-import { AgentService } from "./agent.service.js";
+import { AgentService, type ChatMeta } from "./agent.service.js";
+import type { LegalText } from "@kiataker/contracts";
 
+/** `strict`: a fixed-choice question; only one of its options answers it, nothing typed. */
 export type OutMsg =
   | { type: "text"; text: string }
-  | { type: "buttons"; text: string; buttons: { id: string; title: string }[] }
-  | { type: "list"; text: string; button: string; items: { id: string; title: string; description?: string }[] };
+  | { type: "buttons"; text: string; buttons: { id: string; title: string }[]; strict?: boolean }
+  | { type: "list"; text: string; button: string; items: { id: string; title: string; description?: string }[]; strict?: boolean }
+  | { type: "document"; text: string; doc: LegalText; buttons: { id: string; title: string }[] };
 
 interface Inbound {
   text?: string;
@@ -76,10 +79,15 @@ export class ConversationService {
    * chat on the website. With a Claude key configured the conversational agent answers; without
    * one, the deterministic guided flows below do.
    */
-  async handle(address: string, input: Inbound): Promise<{ messages: OutMsg[] }> {
+  async handle(address: string, input: Inbound, meta: ChatMeta = {}): Promise<{ messages: OutMsg[] }> {
     // A quick-reply tap ("qr:<title>") is the same as typing its title.
     if (input.replyId?.startsWith("qr:") && !input.text) input = { text: input.replyId.slice(3) };
-    await this.log(address, "in", input.text ?? `[${input.replyId}]`);
+    // A tapped option is logged as the option's words (WhatsApp sends only its id).
+    const tapped = input.replyId?.startsWith("ch:") && !input.text ? await this.agent.choiceLabel(channelOf(address), address, input.replyId) : undefined;
+    await this.log(address, "in", tapped ?? input.text ?? `[${input.replyId}]`);
+    // A field link's code in the first WhatsApp message ("ref: AB12CD") tags where we met them.
+    const ref = /\bref[:\s]+([A-Z0-9]{6})\b/i.exec(input.text ?? "");
+    if (ref) await this.agent.tagAcquisition(channelOf(address), address, ref[1]!);
 
     // The whole channel fails closed behind its control (BP-08). Nothing runs when it's off.
     if (!(await this.controls.isEnabled("channel.whatsapp"))) {
@@ -90,7 +98,7 @@ export class ConversationService {
 
     if (await this.agent.config()) {
       try {
-        return this.finish(address, await this.agent.reply(channelOf(address), address));
+        return this.finish(address, await this.agent.reply(channelOf(address), address, input, meta));
       } catch (e) {
         this.logger.error(`Agent failed: ${(e as Error).message}`);
         return this.finish(address, [{ type: "text", text: "Sorry, I'm having a little trouble replying right now. Please send that again in a moment." }]);
@@ -215,7 +223,7 @@ export class ConversationService {
       if (session.step === "use") {
         const use = reply.startsWith("use:") ? reply.slice(4) : this.ai.extractBuildingUse(text);
         if (!use) return [{ type: "text", text: "Please choose residential, commercial or mixed use." }];
-        const prop = await this.properties.create(participantId, { addressRaw: data.addressRaw, buildingUse: use, acceptMandate: true });
+        const prop = await this.properties.create(participantId, { addressRaw: data.addressRaw, buildingUse: use });
         await this.setSession(address, participantId, null, null, {});
         return [
           { type: "text", text: `✅ Property File created (${prop.reference}). Management has started. You're all set.` },
@@ -1099,10 +1107,6 @@ export class ConversationService {
     const participant = await this.prisma.$transaction(async (tx) => {
       const p = await tx.participant.create({ data: { displayName: "Landlord", kind: "LANDLORD", status: "ACTIVE", phoneVerified: true } });
       await tx.contactPoint.create({ data: { participantId: p.id, channel: "WHATSAPP", valueHash, valueEncrypted: this.crypto.encrypt(address), verifiedAt: new Date(), primary: true } });
-      // Combined acceptance of Terms, Mandate and Privacy (ACC-02).
-      const docs = await tx.termsDocument.findMany({ include: { versions: { orderBy: { version: "desc" }, take: 1 } } });
-      const acc = await tx.termsAcceptance.create({ data: { participantId: p.id, channel: "whatsapp" } });
-      for (const d of docs) for (const v of d.versions) await tx.termsAcceptanceVersion.create({ data: { acceptanceId: acc.id, termsVersionId: v.id } });
       return p;
     });
     return { participant, isNew: true };
@@ -1117,9 +1121,6 @@ export class ConversationService {
     }
     const participant = await this.prisma.$transaction(async (tx) => {
       const p = await tx.participant.create({ data: { displayName: "Landlord", kind: "LANDLORD", status: "ACTIVE" } });
-      const docs = await tx.termsDocument.findMany({ include: { versions: { orderBy: { version: "desc" }, take: 1 } } });
-      const acc = await tx.termsAcceptance.create({ data: { participantId: p.id, channel: "web" } });
-      for (const d of docs) for (const v of d.versions) await tx.termsAcceptanceVersion.create({ data: { acceptanceId: acc.id, termsVersionId: v.id } });
       await tx.landlordProfile.create({ data: { participantId: p.id, channel: "web", data: {} } });
       return p;
     });
@@ -1143,12 +1144,13 @@ export class ConversationService {
     });
   }
 
-  private async log(address: string, direction: "in" | "out", body: string) {
-    await this.prisma.messageLog.create({ data: { channel: channelOf(address), address, direction, body } });
+  /** Options and documents are kept with the message, so a reloaded chat can show them again. */
+  private async log(address: string, direction: "in" | "out", body: string, payload?: OutMsg) {
+    await this.prisma.messageLog.create({ data: { channel: channelOf(address), address, direction, body, ...(payload && payload.type !== "text" ? { payload: payload as object } : {}) } });
   }
 
   private async finish(address: string, messages: OutMsg[]): Promise<{ messages: OutMsg[] }> {
-    for (const m of messages) await this.log(address, "out", m.text);
+    for (const m of messages) await this.log(address, "out", m.text, m);
     return { messages };
   }
 }

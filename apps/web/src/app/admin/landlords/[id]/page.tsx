@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { apiGet } from "@/lib/admin-api";
+import { LAGOS_LCDAS, LAGOS_LGAS, ACQUISITION_SOURCES } from "@kiataker/contracts";
+import { apiGet, apiSend } from "@/lib/admin-api";
 import { AdminShell, Section, Table, Td, Tag, Banner, Empty, statusTone } from "@/components/admin-ui";
 
 interface Tenancy {
@@ -31,8 +32,10 @@ interface Property {
   state: string;
   createdAt: string;
   notes: string[];
+  mandates: { service: string | null; company: string; status: string; scope: Record<string, unknown> | null; from: string | null }[];
   tenancies: Tenancy[];
 }
+interface Acquisition { lga?: string; source?: string; place?: string | null; code?: string; at?: string; setBy?: string }
 interface Landlord360 {
   id: string;
   displayName: string;
@@ -40,6 +43,7 @@ interface Landlord360 {
   channel: string;
   joinedAt: string;
   termsAcceptedAt: string | null;
+  acceptances: { at: string; channel: string; ip: string | null; documents: { kind: string; version: number }[] }[];
   contacts: { channel: string; value: string | null; verified: boolean }[];
   profile: Record<string, unknown>;
   properties: Property[];
@@ -58,7 +62,8 @@ const LABELS: Record<string, string> = {
   portfolioSize: "Portfolio",
   portfolioComplete: "All properties added",
   needs: "Wants help with",
-  heardAbout: "Heard about us",
+  heardAbout: "How they found us",
+  serviceRequests: "Service requests",
   notes: "Notes",
   emailDeclined: "Declined to give email",
   handoffs: "Asked for a person",
@@ -67,11 +72,58 @@ const LABELS: Record<string, string> = {
 function show(key: string, v: unknown): string {
   if (Array.isArray(v)) {
     if (key === "handoffs") return v.map((h) => `${new Date((h as { at: string }).at).toLocaleString("en-NG")}: ${(h as { reason: string }).reason}`).join("\n");
+    if (key === "serviceRequests") return v.map((r) => { const x = r as { service: string; property: string; details: string }; return `${x.service === "property_management" ? "Property management" : x.service} at ${x.property}: ${x.details}`; }).join("\n");
     return v.join(", ");
   }
   if (typeof v === "boolean") return v ? "Yes" : "No";
   if (key === "residence") return v === "diaspora" ? "Abroad (diaspora)" : "In Nigeria";
   return String(v);
+}
+
+const DOC_NAMES: Record<string, string> = { TERMS_OF_USE: "Terms of Use", MANDATE: "Mandate", PRIVACY_NOTICE: "Privacy notice" };
+const SERVICE_NAMES: Record<string, string> = { LETTING: "Letting (find a tenant)", PROPERTY_MANAGEMENT: "Property management" };
+const useLabel = (u: string) => (u === "MIXED_USE" ? "with shops or open space" : u === "COMMERCIAL" ? "business" : "homes");
+const sourceLabel = (id?: string) => ACQUISITION_SOURCES.find((x) => x.id === id)?.label ?? id ?? "";
+
+/** Where the team met this landlord: any LG or LCDA name (the list only suggests). */
+function WhereWeMet({ id, current, onSaved }: { id: string; current: Acquisition | null; onSaved: (a: Acquisition) => void }) {
+  const [lga, setLga] = useState(current?.lga ?? "");
+  const [source, setSource] = useState(current?.source ?? "cda");
+  const [place, setPlace] = useState(current?.place ?? "");
+  const [note, setNote] = useState("");
+  const save = async () => {
+    setNote("");
+    try {
+      const r = await apiSend<{ acquisition: Acquisition }>("PUT", `/internal/landlords/${id}/acquisition`, { lga, source, place });
+      onSaved(r.acquisition);
+      setNote("Saved.");
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+  };
+  const field = { height: 38, borderRadius: 8, border: "1px solid var(--k-border)", padding: "0 10px", fontSize: 14 };
+  return (
+    <Section title="Where we met them" subtitle={current?.code ? `Came in through field link ${current.code}.` : "The LG or LCDA, and the meeting, where the team met this landlord."}>
+      <div style={{ display: "grid", gap: 10, padding: 16 }}>
+        <label style={{ display: "grid", gap: 4, fontSize: 13 }}>LG or LCDA
+          <input list="lagos-lgas" value={lga} onChange={(e) => setLga(e.target.value)} placeholder="Type or pick, e.g. Ikosi-Isheri" style={field} />
+        </label>
+        <datalist id="lagos-lgas">{[...LAGOS_LGAS, ...LAGOS_LCDAS].map((x) => <option key={x} value={x} />)}</datalist>
+        <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Met at
+          <select value={source} onChange={(e) => setSource(e.target.value)} style={field}>
+            {ACQUISITION_SOURCES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+          </select>
+        </label>
+        <label style={{ display: "grid", gap: 4, fontSize: 13 }}>CDA, venue or community (optional)
+          <input value={place} onChange={(e) => setPlace(e.target.value)} placeholder="e.g. Ojodu Berger CDA" style={field} />
+        </label>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <button className="btn" style={{ height: 38, fontSize: 14, padding: "0 16px" }} onClick={save} disabled={!lga.trim()}>Save</button>
+          {note && <span style={{ fontSize: 13, color: "var(--k-text-muted)" }}>{note}</span>}
+        </div>
+      </div>
+    </Section>
+  );
 }
 
 const naira = (n: number | null) => (n == null ? "None" : `₦${n.toLocaleString("en-NG")}`);
@@ -92,13 +144,14 @@ export default function Landlord360Page() {
       });
   }, [id]);
 
+  const acquisition = (l?.profile.acquisition as Acquisition | undefined) ?? null;
   const details = l ? Object.entries(l.profile).filter(([k, v]) => v !== null && v !== "" && !(Array.isArray(v) && v.length === 0) && k in LABELS) : [];
 
   return (
     <AdminShell
       active="landlords"
       title={l ? l.displayName : "Landlord"}
-      subtitle={l ? `Came in by ${l.channel === "web" ? "the website chat" : "WhatsApp"} on ${new Date(l.joinedAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}. Terms and Mandate accepted ${l.termsAcceptedAt ? new Date(l.termsAcceptedAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "not yet"}.` : "Landlord 360"}
+      subtitle={l ? `Came in by ${l.channel === "web" ? "the website chat" : "WhatsApp"} on ${new Date(l.joinedAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}. Terms of Use accepted ${l.termsAcceptedAt ? new Date(l.termsAcceptedAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "not yet"}.${acquisition?.lga ? ` Met in ${acquisition.lga}${acquisition.source ? ` (${sourceLabel(acquisition.source)})` : ""}.` : ""}` : "Landlord 360"}
       actions={<a className="btn btn-outline" style={{ height: 42, fontSize: 14, padding: "0 16px" }} href="/admin/landlords">All landlords</a>}
     >
       {error && <Banner tone="warn">{error}</Banner>}
@@ -137,11 +190,30 @@ export default function Landlord360Page() {
             </Section>
           </div>
 
-          <Section title={`Properties (${l.properties.length})`} subtitle="Each rentable unit is its own Property File. Management started when it was created.">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+            <WhereWeMet id={l.id} current={acquisition} onSaved={(a) => setL({ ...l, profile: { ...l.profile, acquisition: a } })} />
+            <Section title="Agreements" subtitle="Each acceptance is recorded on its own. The Terms of Use never include a service Mandate.">
+              {l.acceptances.length === 0 ? (
+                <Empty>Nothing accepted yet.</Empty>
+              ) : (
+                <Table head={["Accepted", "Documents", "Channel"]}>
+                  {l.acceptances.map((a, i) => (
+                    <tr key={i}>
+                      <Td>{new Date(a.at).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}</Td>
+                      <Td>{a.documents.map((d) => `${DOC_NAMES[d.kind] ?? d.kind} v${d.version}`).join(", ")}</Td>
+                      <Td>{a.channel === "web" ? "Website chat" : a.channel === "whatsapp" ? "WhatsApp" : a.channel}{a.ip ? <div style={{ fontSize: 11.5, color: "var(--k-text-muted)" }}>{a.ip}</div> : null}</Td>
+                    </tr>
+                  ))}
+                </Table>
+              )}
+            </Section>
+          </div>
+
+          <Section title={`Properties (${l.properties.length})`} subtitle="Each rentable unit is its own Property File. Kiataker manages its tenancies; letting and property management need their own Mandate.">
             {l.properties.length === 0 ? (
               <Empty>No properties yet.</Empty>
             ) : (
-              <Table head={["Reference", "Address", "Type", "Use", "Occupancy", "Created"]}>
+              <Table head={["Reference", "Address", "Type", "Use", "Occupancy", "Services", "Created"]}>
                 {l.properties.map((p) => (
                   <tr key={p.id}>
                     <Td mono>{p.reference}{p.building ? <div style={{ fontSize: 11.5, color: "var(--k-text-muted)" }}>in {p.building}</div> : null}</Td>
@@ -150,8 +222,17 @@ export default function Landlord360Page() {
                       {p.notes.map((n, i) => <div key={i} style={{ fontSize: 12.5, color: "var(--k-text-muted)", marginTop: 4 }}>{n}</div>)}
                     </Td>
                     <Td>{p.type ?? (p.unitUse ? p.unitUse.toLowerCase() : "Not given")}</Td>
-                    <Td>{p.use.replace("_", " ").toLowerCase()}</Td>
+                    <Td>{useLabel(p.use)}</Td>
                     <Td><Tag tone={p.occupancy === "Occupied" ? "ok" : "muted"}>{p.occupancy ?? "Not given"}</Tag></Td>
+                    <Td>
+                      <div>Tenancy management</div>
+                      {p.mandates.map((m, i) => (
+                        <div key={i} style={{ marginTop: 4 }}>
+                          <Tag tone={m.status === "ACTIVE" ? "ok" : "muted"}>{SERVICE_NAMES[m.service ?? ""] ?? m.service}</Tag>
+                          <div style={{ fontSize: 11.5, color: "var(--k-text-muted)" }}>{m.company}, {m.status === "ACTIVE" ? `since ${day(m.from)}` : m.status.toLowerCase().replace("_", " ")}</div>
+                        </div>
+                      ))}
+                    </Td>
                     <Td>{day(p.createdAt)}</Td>
                   </tr>
                 ))}

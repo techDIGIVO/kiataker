@@ -67,6 +67,28 @@ export class AdminController {
     return this.admin.landlord(id);
   }
 
+  /** Where the team met this landlord: LG or LCDA, channel and place. */
+  @Put("landlords/:id/acquisition")
+  setLandlordAcquisition(@CurrentUser() user: RequestUser, @Param("id") id: string, @Body() body: { lga?: string; source?: string; place?: string }) {
+    return this.admin.setLandlordAcquisition(user.sub, id, body ?? {});
+  }
+
+  /** Field links: one per LG or LCDA and meeting, each with its own chat link and QR code. */
+  @Get("acquisition/links")
+  acquisitionLinks() {
+    return this.admin.acquisitionLinks();
+  }
+
+  @Post("acquisition/links")
+  createAcquisitionLink(@CurrentUser() user: RequestUser, @Body() body: { lga?: string; source?: string; place?: string; note?: string }) {
+    return this.admin.createAcquisitionLink(user.sub, body ?? {});
+  }
+
+  @Put("acquisition/links/:id")
+  setAcquisitionLinkActive(@Param("id") id: string, @Body() body: { active?: boolean }) {
+    return this.admin.setAcquisitionLinkActive(id, body?.active !== false);
+  }
+
   @Get("centres/operations/queue")
   operationsQueue() {
     return this.admin.operationsQueue();

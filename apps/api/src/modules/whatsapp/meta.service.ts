@@ -101,6 +101,8 @@ export class MetaService {
   private toCloudPayload(to: string, m: OutMsg): Record<string, unknown> {
     const base = { messaging_product: "whatsapp", to };
     if (m.type === "text") return { ...base, type: "text", text: { body: m.text } };
+    // The agent sends a document's text and its buttons separately on WhatsApp; this is a fallback.
+    if (m.type === "document") return { ...base, type: "text", text: { body: m.text.slice(0, 4096) } };
     if (m.type === "buttons") {
       return {
         ...base,
@@ -118,7 +120,8 @@ export class MetaService {
       interactive: {
         type: "list",
         body: { text: m.text },
-        action: { button: m.button.slice(0, 20), sections: [{ rows: m.items.slice(0, 10).map((i) => ({ id: i.id, title: i.title.slice(0, 24), description: i.description?.slice(0, 72) })) }] },
+        // A row title is at most 24 characters; a longer option keeps its full words in the description.
+        action: { button: m.button.slice(0, 20), sections: [{ rows: m.items.slice(0, 10).map((i) => ({ id: i.id, title: i.title.slice(0, 24), description: (i.description ?? (i.title.length > 24 ? i.title : undefined))?.slice(0, 72) })) }] },
       },
     };
   }
