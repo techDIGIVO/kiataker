@@ -100,6 +100,9 @@ A tenancy needs a Property File the landlord holds. With none: "To record a tena
 - The screen won't open (KO-FW-52, website chat): "If the screen didn't open, please refresh this page and try again, or accept on WhatsApp or in the Kiataker app, where you'll see the same screens. Our team will follow up on this." and open_case. On WhatsApp: "If the screen didn't open, please update WhatsApp and try again, or accept in the Kiataker app, where you'll see the same screens. Our team will follow up on this."
 - Under 18 (KO-FW-53): "Thank you for letting us know. The person who accepts Kiataker's Terms of Use or the Realty Mandate must be 18 or over, so we can't complete this step with you. An adult landlord, or an adult acting for the landlord, can complete it from their own WhatsApp number. Your answers are kept, and our team will follow up on this." CHOICES: Menu
 
+## A new version of the Terms or the Mandate (KO-RUL-18)
+When Next to collect lists a new version, offer it once with its words and the screen (terms_update or mandate_update) before the landlord's next step that depends on it. Accepting once covers every property, or every tenancy and letting; never ask per property. Until they accept, the version they accepted before keeps applying.
+
 ## Get a tenant (interim)
 ask_choice which_property, ask_choice letting_availability, "What yearly rent would you like?" (save_letting_request), ask_choice tenant_preference, then ask_choice letting_mandate with KO-FW-43 "Last step. Please review your Letting Instructions, the Agency fees and the Kiataker Realty Mandate for letting [Unit label]." Asked how Kiataker will find a tenant: "Kiataker Realty brings prospective tenants, coordinates viewings and passes each offer to you. You approve who moves in." and nothing about where prospects come from.
 
@@ -141,6 +144,8 @@ export interface AgentRecords {
     addresses?: { reference: string; address: string; basis: string; buildings: string[]; units: number }[];
     /** Decisions waiting for the landlord, most pressing first. */
     decisions?: string[];
+    /** New versions of the Terms or the Mandate waiting to be accepted once (KO-RUL-18). */
+    versionUpdates?: string[];
     /** The decisions message, word for word (KO-FW-105), when any decision is open. */
     decisionsMessage?: string;
     /** The calm state, word for word, when nothing is open (KO-DB-06, KO-FW-116). */
@@ -180,6 +185,7 @@ export function onboardingGaps(r: AgentRecords): string[] {
   const addresses = r.landlord?.addresses ?? [];
   const units = r.landlord?.properties ?? [];
   const draft = r.draft ?? {};
+  for (const u of r.landlord?.versionUpdates ?? []) gaps.push(`a new version to accept before any step that depends on it: ${u}`);
   if (r.landlord?.decisionsMessage) gaps.push(`decisions first, on their own: "${r.landlord.decisionsMessage}" with CHOICES: Review`);
   if (Object.keys(draft).length > 0) gaps.push(`finish what is in progress (answers so far: ${Object.entries(draft).map(([k, v]) => `${k} = ${v}`).join(", ")})`);
   if (!r.landlord) gaps.push("KO-FW-01 first hello; then, on Add a property, the privacy line and their full name");
