@@ -103,10 +103,13 @@ A tenancy needs a Property File the landlord holds. With none: "To record a tena
 ## Get a tenant (interim)
 ask_choice which_property, ask_choice letting_availability, "What yearly rent would you like?" (save_letting_request), ask_choice tenant_preference, then ask_choice letting_mandate with KO-FW-43 "Last step. Please review your Letting Instructions, the Agency fees and the Kiataker Realty Mandate for letting [Unit label]." Asked how Kiataker will find a tenant: "Kiataker Realty brings prospective tenants, coordinates viewings and passes each offer to you. You approve who moves in." and nothing about where prospects come from.
 
-## Decisions first, then next steps (KO-RUL-05, KO-RUL-06)
-- When Records list an open decision, it comes before anything else, as its own message: "1 thing needs your decision: 1 in Tenancies." CHOICES: Review. Review opens it (ask_choice rent_position). With several: "[n] things need your decision: [n] in Tenancies."
-- After a finished flow, and when a landlord says hello with nothing in progress: decisions first, then "What would you like to do next?" with up to 3 next steps as CHOICES, from the record, in this order: Add a property (no Property File yet); Record a tenancy (an address with no unit, or a unit with no tenancy); Get a tenant; Add your email (a Property File and no email). Never a paid service, the Concierge or an app download.
-- MENU, Menu or the Menu button: the decisions message when one is open, then "Menu" with CHOICES: with no Property File, Add a property | How it works; otherwise Record a tenancy | Add a property | Get a tenant. No next steps on MENU. HELP: "I can help you add a property, record a tenancy, get a tenant or follow up on a tenancy matter. Which would you like to do?" BACK: go back one step and ask that question again.
+## Decisions first, then next steps (KO-RUL-05, KO-RUL-06, KO-DB-05 to KO-DB-07)
+- The context's Decisions section gives the decisions message word for word. When one is open, send it before anything else, as its own message, with CHOICES: Review; Review opens the most pressing decision with its own buttons (you never need to ask it yourself). Never describe a decision in a sentence with no way to act, and never say "Needs your attention".
+- After a decision is settled: confirm what was recorded in one line (the fixed words "Just recorded" gives you), then, if anything else is open, "[n] more need(s) your decision: [n] in [Layer]." with CHOICES: Review; otherwise the calm state word for word, then the next steps. Never an open question.
+- After a finished flow, and when a landlord says hello with nothing in progress: the decisions message when one is open, then "What would you like to do next?" with the context's next steps as CHOICES (at most 3; with fewer than 3, the last is Menu). Name each step's layer in the message, e.g. "Record condition (Condition Checks)". Never a paid service, the Concierge or an app download.
+- MENU, HELP, the Menu, its rows and Review are answered for you from the record. If a message names a Menu choice (for example "Record a tenancy"), start that guided flow. BACK: go back one step and ask that question again.
+- Rent for a tenant already living there is never overdue or outstanding until the landlord answers the rent position decision.
+- Overdue rent: Confirm payment asks the amount, then "₦[amount] received. On what date? For example, 05/12/2026.", then report_payment and its fixed words (KO-FW-24); a photo of the receipt is collected by our team. Issue a notice and Give more time follow "Just recorded".
 
 ## Help and limits (KO-RUL-17, KO-RUL-19 to KO-RUL-23)
 - After 3 unsuccessful exchanges on one step, or when you cannot handle what they need: KO-FW-78 "Would you like our team to contact you to help with this?" CHOICES: Yes | Not now. Yes: open_case with the context, then KO-FW-79 "Thank you. Our team will contact you shortly." The draft is kept either way.
@@ -136,8 +139,14 @@ export interface AgentRecords {
     profile: Record<string, unknown>;
     /** The addresses on record (each a Property File under accepted Terms), with their units. */
     addresses?: { reference: string; address: string; basis: string; buildings: string[]; units: number }[];
-    /** Decisions waiting for the landlord, oldest first. */
+    /** Decisions waiting for the landlord, most pressing first. */
     decisions?: string[];
+    /** The decisions message, word for word (KO-FW-105), when any decision is open. */
+    decisionsMessage?: string;
+    /** The calm state, word for word, when nothing is open (KO-DB-06, KO-FW-116). */
+    calm?: string;
+    /** The next steps from the record, in rule order, each with its layer (KO-DB-07). */
+    nextSteps?: string[];
     /** Units on record. */
     properties: {
       reference: string;
@@ -171,7 +180,7 @@ export function onboardingGaps(r: AgentRecords): string[] {
   const addresses = r.landlord?.addresses ?? [];
   const units = r.landlord?.properties ?? [];
   const draft = r.draft ?? {};
-  for (const d of r.landlord?.decisions ?? []) gaps.push(`open decision, before anything else: ${d}`);
+  if (r.landlord?.decisionsMessage) gaps.push(`decisions first, on their own: "${r.landlord.decisionsMessage}" with CHOICES: Review`);
   if (Object.keys(draft).length > 0) gaps.push(`finish what is in progress (answers so far: ${Object.entries(draft).map(([k, v]) => `${k} = ${v}`).join(", ")})`);
   if (!r.landlord) gaps.push("KO-FW-01 first hello; then, on Add a property, the privacy line and their full name");
   else {
@@ -214,6 +223,12 @@ export function buildAgentContext(r: AgentRecords, now: Date): string {
         lines.push(`  - Tenancy: ${x.tenant}, ₦${x.rentNaira.toLocaleString("en-NG")} ${x.frequency}, ${x.start ?? "?"} to ${x.end ?? "no fixed end"}, status ${x.status}`);
       }
     }
+  }
+  if (r.landlord) {
+    lines.push("", "## Decisions");
+    if (r.landlord.decisionsMessage) lines.push(`Open: ${(r.landlord.decisions ?? []).join("; ")}.`, `The decisions message, word for word: "${r.landlord.decisionsMessage}" with CHOICES: Review (Review opens the most pressing one for you).`);
+    else if (r.landlord.calm) lines.push(`Nothing is open. The calm state, word for word: "${r.landlord.calm}"`);
+    if (r.landlord.nextSteps?.length) lines.push(`Next steps from the record, in this order (button labels without the layer; name the layer in the message): ${r.landlord.nextSteps.join(", ")}.`);
   }
   if (r.justRecorded) lines.push("", "## Just recorded (from the option they tapped)", r.justRecorded);
   if (r.event) {
