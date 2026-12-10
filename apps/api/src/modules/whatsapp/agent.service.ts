@@ -1,5 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { LAGOS_LCDAS_BY_LGA, REALTY_MANDATE, REALTY_MANDATE_LETTING, TERMS_OF_USE, fillLegal, legalPlainText, type LegalText } from "@kiataker/contracts";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { CryptoService } from "../../common/crypto/crypto.service.js";
@@ -10,6 +10,8 @@ import { TenancyService } from "../tenancy/tenancy.service.js";
 import { StatementService } from "../information/statement.service.js";
 import { ActionService } from "../action/action.service.js";
 import { RentService } from "../rent/rent.service.js";
+import { OutboundService } from "../../common/messaging/outbound.service.js";
+import { env } from "../../common/config/env.js";
 import { normalizePhone, readContact } from "./chat-input.util.js";
 import { AGENT_SYSTEM_PROMPT, buildAgentContext, historyToTurns, parseAgentReply, type AgentRecords } from "./agent.prompt.js";
 import {
@@ -112,7 +114,6 @@ const TOOLS = [
       type: "object",
       properties: {
         full_name: { type: "string", description: "Their full name (KO-SU-04)" },
-        email: { type: "string", description: "Only after the Terms are accepted (KO-PR-08)" },
         email_declined: { type: "boolean", description: "True if they chose not to give an email" },
         notes: { type: "string", description: "Anything else useful for our team" },
       },
@@ -202,6 +203,17 @@ const TOOLS = [
     },
   },
   {
+    name: "send_email_code",
+    description:
+      "Add your email (KO-PR-08), only after a Property File exists: send a 6-digit code to the email they typed. The email is saved only once the code is right (check_email_code). Never tell them another account uses an email.",
+    input_schema: { type: "object", required: ["email"], properties: { email: { type: "string" } } },
+  },
+  {
+    name: "check_email_code",
+    description: "The 6-digit code they typed for their email. Wrong, expired and used codes all get the same reply (KO-FW-07).",
+    input_schema: { type: "object", required: ["code"], properties: { code: { type: "string" } } },
+  },
+  {
     name: "save_rent_outstanding",
     description: "After Part paid on the rent position decision: the amount of rent the landlord says is still outstanding for the period, in naira.",
     input_schema: { type: "object", required: ["outstanding_naira"], properties: { outstanding_naira: { type: "number" } } },
@@ -269,6 +281,7 @@ export class AgentService {
     private readonly statements: StatementService,
     private readonly actions: ActionService,
     private readonly rent: RentService,
+    private readonly outbound: OutboundService,
   ) {}
 
   /** The Anthropic key and model to use, or null when the agent is not configured. */
@@ -892,6 +905,8 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
       if (name === "prepare_property") return await this.prepareProperty(await this.findParticipant(channel, address), input, draft);
       if (name === "prepare_unit") return await this.prepareUnit(await ensure(), input, draft);
       if (name === "prepare_tenancy") return await this.prepareTenancy(await ensure(), channel, address, input, draft);
+      if (name === "send_email_code") return await this.sendEmailCode(await ensure(), channel, String(input.email ?? ""));
+      if (name === "check_email_code") return await this.checkEmailCode(await ensure(), String(input.code ?? ""));
       if (name === "save_rent_outstanding") return await this.saveRentOutstanding(await ensure(), input, draft);
       if (name === "save_letting_request") return this.saveLettingRequest(input, draft);
       if (name === "request_property_management") return await this.requestPropertyManagement(await ensure(), channel, input);
@@ -1360,6 +1375,65 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
     ].join(" ");
   }
 
+  /**
+   * Add your email (KO-PR-08): a 6-digit code by email that works for 10 minutes, for 5 attempts,
+   * once; a newer code replaces an older one; at most 1 a minute and 5 an hour (KO-FW-06 to
+   * KO-FW-08). The email is saved, and verified, only when the code is right.
+   */
+  private async sendEmailCode(participantId: string, channel: ChatChannel, typed: string) {
+    const c = readContact(typed.trim());
+    if (!c || !("email" in c)) return { error: "That email address does not look valid. Ask for it again." };
+    const email = c.email.toLowerCase();
+    const emailHash = this.crypto.valueHash(email);
+    const other = await this.prisma.landlordProfile.findFirst({ where: { participantId: { not: participantId }, data: { path: ["emailHash"], equals: emailHash } } });
+    if (other) {
+      await this.requestHuman(participantId, channel, "An email already verified on another account was offered");
+      return { refused: true, say: "That email can't be used here. Our team will follow up.", note: "Never say another account exists." };
+    }
+    const profile = await this.profile(participantId);
+    const now = Date.now();
+    const sent = ((profile.emailCodeSends as number[] | undefined) ?? []).filter((t) => now - t < 60 * 60 * 1000);
+    if (sent.some((t) => now - t < 60 * 1000)) return { limited: true, say: "Please wait a minute before asking for another code." };
+    if (sent.length >= 5) return { limited: true, say: "You've asked for several codes. Please try again in an hour." };
+    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    await this.prisma.landlordProfile.update({
+      where: { participantId },
+      data: {
+        data: {
+          ...profile,
+          emailCode: { hash: this.crypto.valueHash(`${email}:${code}`), email: this.crypto.encrypt(email), expiresAt: now + 10 * 60 * 1000, attempts: 0 },
+          emailCodeSends: [...sent, now],
+        } as object,
+      },
+    });
+    const delivery = await this.outbound.email(email, "Your Kiataker code", `Your Kiataker code is ${code}. It works for 10 minutes. If you didn't ask for it, you can ignore this email.`);
+    return {
+      sent: true,
+      say: `I've sent a 6-digit code to ${email}. Please type it here. It works for 10 minutes.`,
+      ...(delivery.status !== "sent" && env.DEV_TOOLS ? { devCode: code, devNote: "Email is in test mode on this server. Never show this code to the person." } : {}),
+    };
+  }
+
+  private async checkEmailCode(participantId: string, typed: string) {
+    const profile = await this.profile(participantId);
+    const pending = profile.emailCode as { hash: string; email: string; expiresAt: number; attempts: number } | undefined;
+    const wrong = { ok: false, say: "That code didn't work. Please check it and type it again, or tap below for a new one.", choices: "New code" };
+    if (!pending) return wrong;
+    const email = this.crypto.decrypt(pending.email);
+    const code = typed.replace(/\D/g, "");
+    if (Date.now() > pending.expiresAt || pending.attempts >= 5) return wrong;
+    if (this.crypto.valueHash(`${email}:${code}`) !== pending.hash) {
+      await this.prisma.landlordProfile.update({ where: { participantId }, data: { data: { ...profile, emailCode: { ...pending, attempts: pending.attempts + 1 } } as object } });
+      return wrong;
+    }
+    const { emailCode: _used, ...rest } = profile;
+    await this.prisma.landlordProfile.update({
+      where: { participantId },
+      data: { data: { ...rest, email: this.crypto.encrypt(email), emailHash: this.crypto.valueHash(email), emailVerifiedAt: new Date().toISOString(), emailDeclined: false } as object },
+    });
+    return { ok: true, say: `Thank you. ${email} is confirmed.` };
+  }
+
   /** "Has [tenant] paid rent for [period]?" for a tenancy whose current period is unconfirmed (TEN-22). */
   private async rentPositionQuestion(tenancyId: string): Promise<string | null> {
     const period = await this.rent.unconfirmedPeriod(tenancyId);
@@ -1529,6 +1603,9 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
       }
     }
     delete shown.handoffs;
+    delete shown.emailCode;
+    delete shown.emailCodeSends;
+    delete shown.emailHash;
     const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
     return {
       ...base,
