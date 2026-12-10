@@ -280,6 +280,40 @@ export class TenancyService {
   }
 
   /**
+   * Update one tenant's contact details from the landlord (KO-TN-16): the old values stay in the
+   * history, and the tenant is notified again with a fresh 7-day link on their new contact. No
+   * Mandate follows, because the tenancy is already on record.
+   */
+  async updateTenantContact(participantId: string, tenancyId: string, tenantProfileId: string, contact: { whatsapp?: string; email?: string }): Promise<TenantDelivery> {
+    const t = await this.prisma.tenancy.findUnique({ where: { id: tenancyId }, include: { participants: { include: { tenantProfile: true } }, terms: { orderBy: { version: "desc" }, take: 1 } } });
+    if (!t) throw new NotFound("Tenancy not found");
+    await this.assertOwnership(participantId, t.propertyId);
+    const p = t.participants.find((x) => x.tenantProfileId === tenantProfileId);
+    if (!p) throw new NotFound("Tenant not found on this tenancy");
+    const old = (p.tenantProfile.contactPoints ?? {}) as { whatsapp?: string | null; email?: string | null; history?: unknown[] };
+    const next = {
+      whatsapp: contact.whatsapp ?? old.whatsapp ?? null,
+      email: contact.email ?? old.email ?? null,
+      history: [...(old.history ?? []), { whatsapp: old.whatsapp ?? null, email: old.email ?? null, replacedAt: new Date().toISOString(), by: participantId }],
+    };
+    await this.prisma.tenantProfile.update({ where: { id: tenantProfileId }, data: { contactPoints: next as object } });
+    const token = randomBytes(24).toString("hex");
+    await this.prisma.secureTask.create({
+      data: { purpose: "TENANT_CONFIRM", recipientRole: "TENANT", destinationHash: this.crypto.valueHash(next.whatsapp ?? next.email ?? tenancyId), subjectRef: `tenancy:${tenancyId}`, tokenHash: this.crypto.valueHash(token), expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) },
+    });
+    const term = t.terms[0];
+    const rentNaira = term ? (Number(term.rentKobo) / 100).toLocaleString("en-NG") : "0";
+    const per = PER[term?.frequency ?? "annual"] ?? "a year";
+    const name = p.tenantProfile.name;
+    const link = `${env.WEB_BASE_URL}/t/${token}`;
+    const text = tenantConfirmText(name, rentNaira, per, link);
+    await this.prisma.propertyTimelineEvent.create({ data: { propertyId: t.propertyId, eventType: "tenancy.contact_updated", summary: `Contact details updated for ${name}; notified again with a fresh link` } });
+    if (contact.whatsapp) return this.outbound.whatsapp(next.whatsapp!, text, { name: TENANT_CONFIRM_TEMPLATE, params: [name, rentNaira, per, link] });
+    if (next.email) return this.outbound.email(next.email, "Please confirm your tenancy details", text);
+    return { status: "no_contact", channel: null };
+  }
+
+  /**
    * Tenant response (BP-19). Tenants confirm, dispute or correct only, never approve.
    * A confirmation records the four base-truth affirmations (BP-04).
    */

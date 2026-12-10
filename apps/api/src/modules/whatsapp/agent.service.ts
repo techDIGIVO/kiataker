@@ -216,6 +216,26 @@ const TOOLS = [
     input_schema: { type: "object", required: ["code"], properties: { code: { type: "string" } } },
   },
   {
+    name: "update_tenant_contact",
+    description:
+      "Tenant contact details (KO-TN-16): the tenant's new WhatsApp number and/or email, as the landlord types them. After a new number, ask_choice whatsapp_consent first. The tenant is notified again with a fresh link. Values a tenant supplied are never shown to the landlord.",
+    input_schema: {
+      type: "object",
+      required: ["tenant_name"],
+      properties: {
+        tenant_name: { type: "string", description: "The tenant, as named in Records" },
+        whatsapp: { type: "string" },
+        email: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "prepare_notice",
+    description:
+      "Issue a notice (Notices & Agreements, KO-NA-03): the tenancy it is for, by tenant name or unit from Records, and the reason in the landlord's words. Then ask_choice notice_type, then ask_choice notice_confirm with KO-FW-62. Kiataker prepares and serves it; the landlord approves it on a secure page.",
+    input_schema: { type: "object", required: ["tenant_or_unit", "reason"], properties: { tenant_or_unit: { type: "string" }, reason: { type: "string" } } },
+  },
+  {
     name: "save_rent_paid",
     description: "After Part paid on the rent position decision (KO-FW-109): how much of the rent for the period the landlord says the tenant has paid, in naira.",
     input_schema: { type: "object", required: ["paid_naira"], properties: { paid_naira: { type: "number" } } },
@@ -733,6 +753,11 @@ export class AgentService {
       const file = await this.prisma.building.findUnique({ where: { id: unit?.addressFileId || draft.address_file || "" } });
       if (((file?.details as Record<string, unknown> | null) ?? {}).association) return { skipped: "The association answer is already on the Property File: it is a line in the review. Carry on." };
       options = CHOICE_QUESTIONS.letting_association.options;
+    } else if (key === "notice_type") {
+      if (!draft.notice_tenancy) return { error: "Call prepare_notice first." };
+      const templates = await this.notices.listTemplates();
+      if (!templates.length) return { skipped: "No notice can be issued here yet: send KO-FW-60 and open_case." };
+      options = templates.slice(0, 10).map((t) => ({ id: t.templateVersionId, label: t.name.slice(0, 24), ...(t.name.length > 24 ? { description: t.name.slice(0, 72) } : {}) }));
     } else if (key === "works_done") {
       const item = participantId ? (await this.decisions.open(participantId)).find((d) => d.kind === "WORKS_DONE") : undefined;
       if (!item) return { skipped: "No works are waiting to be confirmed." };
@@ -980,19 +1005,24 @@ export class AgentService {
       draft.notice_template = template.templateVersionId;
       return `They tapped Issue a notice. Now ask_choice notice_confirm with KO-FW-62: "Rent Arrears Demand to ${tenants}, ${tenancy?.property.unit ?? "the unit"}. Reason: rent of ₦${Number((charge?.amountKobo ?? 0n) / 100n).toLocaleString("en-NG")} outstanding. A notice costs ₦1,000, paid by you when it is issued. We prepare it, work out its dates, and send it to you to approve before it's issued."`;
     }
+    if (key === "notice_type") {
+      draft.notice_template = picked.id;
+      return `They chose ${picked.label}. Now ask_choice notice_confirm with KO-FW-62: "${picked.label} to [Tenant names], [Unit label]. Reason: [reason]. A notice costs ₦1,000, paid by you when it is issued. We prepare it, work out its dates, and send it to you to approve before it's issued."`;
+    }
     if (key === "notice_confirm") {
       const chargeId = draft.overdue_charge;
-      if (picked.id !== "confirm" || !chargeId || !draft.notice_template) {
+      const tenancyId = chargeId ? (await this.prisma.rentCharge.findUnique({ where: { id: chargeId } }))?.tenancyId : draft.notice_tenancy;
+      if (picked.id !== "confirm" || !tenancyId || !draft.notice_template) {
         delete draft.notice_template;
-        return "They tapped Not now. Nothing was prepared and the overdue rent decision stays open. Confirm in one line.";
+        delete draft.notice_tenancy;
+        return chargeId ? "They tapped Not now. Nothing was prepared and the overdue rent decision stays open. Confirm in one line." : "They tapped Not now. Nothing was prepared. Confirm in one line.";
       }
       const participantId = await ensure();
-      const charge = await this.prisma.rentCharge.findUniqueOrThrow({ where: { id: chargeId } });
-      const out = await this.notices.instruct(participantId, { tenancyId: charge.tenancyId, templateVersionId: draft.notice_template });
-      await this.decisions.waitForNotice(chargeId);
-      delete draft.notice_template;
-      delete draft.overdue_charge;
-      return `They confirmed the notice; it waits for their approval on a secure page. Send KO-FW-114: "Thank you. We're preparing the Rent Arrears Demand for [Tenant names]. You'll approve it on a secure page before it's issued." and give the secure page link ${env.WEB_BASE_URL}/t/${out.secureTaskToken}. Then any other decisions, or the calm state.`;
+      const template = (await this.notices.listTemplates()).find((t) => t.templateVersionId === draft.notice_template);
+      const out = await this.notices.instruct(participantId, { tenancyId, templateVersionId: draft.notice_template });
+      if (chargeId) await this.decisions.waitForNotice(chargeId);
+      for (const k of ["notice_template", "notice_tenancy", "overdue_charge"]) delete draft[k];
+      return `They confirmed the notice; it waits for their approval on a secure page. Send KO-FW-114: "Thank you. We're preparing the ${template?.name ?? "notice"} for [Tenant names]. You'll approve it on a secure page before it's issued." and give the secure page link ${env.WEB_BASE_URL}/t/${out.secureTaskToken}. Then any other decisions, or the calm state.`;
     }
     if ((key === "service_charge" || key === "other_charges") && picked.id === "change_rent") {
       return "They tapped Change rent. Ask only the rent again (typed, with how often it is paid), keep every other answer, then ask this question again leading with the new rent.";
@@ -1479,6 +1509,8 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
       if (name === "prepare_tenancy") return await this.prepareTenancy(await ensure(), channel, address, input, draft);
       if (name === "send_email_code") return await this.sendEmailCode(await ensure(), channel, String(input.email ?? ""));
       if (name === "check_email_code") return await this.checkEmailCode(await ensure(), String(input.code ?? ""));
+      if (name === "update_tenant_contact") return await this.updateTenantContact(await ensure(), channel, address, input, draft);
+      if (name === "prepare_notice") return await this.prepareNotice(await ensure(), input, draft);
       if (name === "save_rent_paid") return await this.saveRentPaid(await ensure(), input, draft);
       if (name === "report_payment") return await this.reportPayment(await ensure(), input, draft);
       if (name === "check_letting_area") return await this.checkLettingArea(await ensure(), channel, input, draft);
@@ -2011,6 +2043,58 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
       data: { data: { ...rest, email: this.crypto.encrypt(email), emailHash: this.crypto.valueHash(email), emailVerifiedAt: new Date().toISOString(), emailDeclined: false } as object },
     });
     return { ok: true, say: `Thank you. ${email} is confirmed.` };
+  }
+
+  /** The landlord's current tenancies with their tenants, to find the one a request names. */
+  private async findTenancy(participantId: string, named: string) {
+    const links = await this.prisma.propertyParticipant.findMany({
+      where: { participantId },
+      include: { property: { include: { tenancies: { where: { status: { notIn: ["ENDED"] } }, include: { participants: { include: { tenantProfile: true } } } } } } },
+    });
+    const n = named.trim().toLowerCase();
+    for (const { property: p } of links) {
+      for (const t of p.tenancies) {
+        const tenant = t.participants.find((x) => x.tenantProfile.name.toLowerCase().includes(n) || n.includes(x.tenantProfile.name.toLowerCase()));
+        if (tenant || (p.unit && p.unit.toLowerCase() === n)) return { tenancy: t, property: p, tenant: tenant ?? t.participants[0]! };
+      }
+    }
+    return null;
+  }
+
+  /** Tenant contact details (KO-TN-16): a new number asks consent again; the tenant gets a fresh link. */
+  private async updateTenantContact(participantId: string, channel: ChatChannel, address: string, input: Record<string, unknown>, draft: Record<string, string>) {
+    const found = await this.findTenancy(participantId, String(input.tenant_name ?? ""));
+    if (!found) return { error: "That tenant is not on their tenancies. Ask which tenant, by name." };
+    let whatsapp: string | undefined;
+    if (typeof input.whatsapp === "string" && input.whatsapp.trim()) {
+      const phone = normalizePhone(input.whatsapp);
+      if (!phone) return { error: "That WhatsApp number does not look valid. Ask again." };
+      if (channel === "whatsapp" && phone === normalizePhone(address)) return { error: "That is the landlord's own number, not the tenant's. Ask again." };
+      const consents = json<string[]>(draft.consents, []);
+      if (!consents.length) return { error: `ask_choice whatsapp_consent for ${found.tenant.tenantProfile.name} first (KO-FW-54).` };
+      if (consents[consents.length - 1] === "yes") whatsapp = phone;
+    }
+    let email: string | undefined;
+    if (typeof input.email === "string" && input.email.trim()) {
+      const c = readContact(input.email);
+      if (!c || !("email" in c)) return { error: "That email does not look valid. Ask again." };
+      email = c.email;
+    }
+    if (!whatsapp && !email) return { error: `We need one way to notify ${found.tenant.tenantProfile.name}: a WhatsApp number they agreed to, or an email address.` };
+    await this.tenancies.updateTenantContact(participantId, found.tenancy.id, found.tenant.tenantProfileId, { ...(whatsapp ? { whatsapp } : {}), ...(email ? { email } : {}) });
+    delete draft.consents;
+    const via = [whatsapp && "WhatsApp", email && "email"].filter(Boolean).join(" and ");
+    return { updated: true, say: `Thank you. We'll notify ${found.tenant.tenantProfile.name} again by ${via}, with a fresh link.` };
+  }
+
+  /** Issue a notice from Notices & Agreements (KO-NA-03): the tenancy and reason, then the notice and KO-FW-62. */
+  private async prepareNotice(participantId: string, input: Record<string, unknown>, draft: Record<string, string>) {
+    const found = await this.findTenancy(participantId, String(input.tenant_or_unit ?? ""));
+    if (!found) return { error: "That tenancy is not on their account. Ask which tenancy, by tenant or unit." };
+    draft.notice_tenancy = found.tenancy.id;
+    draft.notice_reason = String(input.reason ?? "").slice(0, 300);
+    delete draft.overdue_charge;
+    return { ready: true, tenants: names(found.tenancy.participants.map((x) => x.tenantProfile.name)), unit: found.property.unit ?? found.property.addressRaw, next: "ask_choice notice_type (\"Which notice?\")." };
   }
 
   /** The words a rent position answer is confirmed in: the rent, the period, the next due date. */
