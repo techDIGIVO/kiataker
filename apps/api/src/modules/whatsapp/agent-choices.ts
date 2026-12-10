@@ -178,10 +178,12 @@ export const CHOICE_QUESTIONS = {
 
 export type FixedChoiceKey = keyof typeof CHOICE_QUESTIONS;
 /** Choices whose options come from the landlord's records or a document, not a fixed list. */
-export type SpecialChoiceKey = "terms" | "tenancy_mandate" | "letting_mandate" | "which_property" | "which_unit";
+export type SpecialChoiceKey = "terms" | "tenancy_mandate" | "letting_mandate" | "terms_update" | "mandate_update" | "which_property" | "which_unit";
 export type ChoiceKey = FixedChoiceKey | SpecialChoiceKey;
 
-export const CHOICE_KEYS = [...(Object.keys(CHOICE_QUESTIONS) as FixedChoiceKey[]), "terms", "tenancy_mandate", "letting_mandate", "which_property", "which_unit"] as const;
+export const CHOICE_KEYS = [...(Object.keys(CHOICE_QUESTIONS) as FixedChoiceKey[]), "terms", "tenancy_mandate", "letting_mandate", "terms_update", "mandate_update", "which_property", "which_unit"] as const;
+/** The acceptance screens: answered only on the screen, with Accept, Not now or I'm under 18. */
+export const DOC_KEYS = ["terms", "tenancy_mandate", "letting_mandate", "terms_update", "mandate_update"];
 
 /** Answers that belong to one property draft (cleared when it is created or a new one starts). */
 export const PROPERTY_KEYS = ["participant_basis", "family_acting_with", "acting_role", "lga", "lcda", "estate_association", "cda_within", "property"];

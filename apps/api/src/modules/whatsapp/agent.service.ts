@@ -17,7 +17,7 @@ import { env } from "../../common/config/env.js";
 import { normalizePhone, readContact } from "./chat-input.util.js";
 import { AGENT_SYSTEM_PROMPT, buildAgentContext, historyToTurns, parseAgentReply, type AgentRecords } from "./agent.prompt.js";
 import {
-  ANOTHER_LGA, CHOICE_KEYS, CHOICE_QUESTIONS, LETTING_KEYS, OUTSIDE_LAGOS, PROPERTY_KEYS, TENANCY_KEYS, UNIT_KEYS, bedroomsFor, choiceReplyId, lcdaOptions, lgaOptions,
+  ANOTHER_LGA, CHOICE_KEYS, CHOICE_QUESTIONS, DOC_KEYS, LETTING_KEYS, OUTSIDE_LAGOS, PROPERTY_KEYS, TENANCY_KEYS, UNIT_KEYS, bedroomsFor, choiceReplyId, lcdaOptions, lgaOptions,
   matchTypedOption, optionLabel, parseChoiceReplyId, unitUseFor, useFromBuilding, type ChoiceKey, type ChoiceOption, type FixedChoiceKey,
 } from "./agent-choices.js";
 import type { OutMsg } from "./conversation.service.js";
@@ -655,7 +655,13 @@ export class AgentService {
 
     let options: ChoiceOption[];
     let doc: LegalText | undefined;
-    if (key === "terms") {
+    if (key === "terms_update" || key === "mandate_update") {
+      const pending = participantId ? await this.versionUpdates(participantId) : null;
+      const covers = key === "terms_update" ? pending?.terms : pending?.mandate;
+      if (!covers?.length) return { skipped: "There is no new version to accept. Carry on." };
+      doc = this.updateScreen(key, covers);
+      options = DOC_OPTIONS;
+    } else if (key === "terms") {
       const prepared = json<Record<string, unknown> | null>(draft.property, null);
       if (!prepared) return { error: "Call prepare_property with the address (and any basis follow-ups) before the Terms." };
       doc = fillLegal(TERMS_OF_USE, this.termsValues(prepared, draft.participant_basis));
@@ -762,12 +768,21 @@ export class AgentService {
   private async recordChoice(key: ChoiceKey, picked: ChoiceOption, state: AgentState, channel: ChatChannel, ensure: () => Promise<string>, meta: ChatMeta): Promise<string> {
     const draft = (state.draft ??= {});
     const saved = `They tapped "${picked.label}" for ${key}. It is saved. Do not ask ${key} again; ask the next question.`;
-    if (picked.id === UNDER_18 && (key === "terms" || key === "tenancy_mandate" || key === "letting_mandate")) {
+    if (picked.id === UNDER_18 && DOC_KEYS.includes(key)) {
       const participantId = await ensure();
       const profile = await this.profile(participantId);
       await this.prisma.landlordProfile.update({ where: { participantId }, data: { data: { ...profile, under18DeclaredAt: new Date().toISOString() } as object } });
       await this.requestHuman(participantId, channel, "Declared under 18 at the Terms or Mandate step");
       return "They tapped I'm under 18. Nothing was accepted and the draft is on hold; a case is open. Send KO-FW-53 exactly, with a Menu quick reply.";
+    }
+    if (key === "terms_update" || key === "mandate_update") {
+      const label = key === "terms_update" ? "Kiataker's Terms of Use" : "Kiataker Realty Mandate";
+      if (picked.id !== ACCEPT) return `They tapped Not now on the new version of ${label}. The version they last accepted keeps applying, and steps that depend on the new version wait. Say so in one line, with CHOICES: Review | Menu.`;
+      const participantId = await ensure();
+      const covers = (await this.versionUpdates(participantId))[key === "terms_update" ? "terms" : "mandate"];
+      if (!covers.length) return "Nothing was waiting for the new version. Carry on.";
+      const acc = await this.accept(participantId, channel, meta, key === "terms_update" ? TERMS_OF_USE : REALTY_MANDATE, { address: covers.map((c) => c.address).join("; "), covers });
+      return `They accepted the new version of ${label} just now, once for everything it covers (${covers.length}). Send "Thank you. Accepted on ${acc.dated}. Your copy is in Information." Then carry on with what they were doing.`;
     }
     if (key === "terms") {
       if (picked.id !== ACCEPT) return "They tapped Not now on the Terms of Use. No Property File exists and every answer is kept. Send KO-FW-47 exactly, with Review Terms of Use and Menu quick replies.";
@@ -942,7 +957,7 @@ ${FOOTER}`;
    */
   private documentMessages(channel: ChatChannel, key: ChoiceKey, text: string, doc: LegalText, options: ChoiceOption[]): OutMsg[] {
     const buttons = options.map((o) => ({ id: choiceReplyId(key, o.id), title: o.label }));
-    const link = key === "terms" ? "Read the full Terms of Use" : key === "tenancy_mandate" ? "Read the full Realty Mandate" : "Read the full Letting Instructions and Mandate";
+    const link = key === "terms" || key === "terms_update" ? "Read the full Terms of Use" : key === "tenancy_mandate" || key === "mandate_update" ? "Read the full Realty Mandate" : "Read the full Letting Instructions and Mandate";
     const card = { kind: doc.kind, title: doc.title, version: doc.version, company: doc.company, summary: doc.summary, acceptLine: doc.acceptLine, privacy: doc.privacy ?? null, link };
     if (channel === "web") return [{ type: "document", text, doc: card, buttons }];
     const page = doc.kind === "TERMS_OF_USE" ? "kiataker.ng/terms" : "kiataker.ng/mandate";
@@ -1061,7 +1076,7 @@ ${FOOTER}`;
     channel: ChatChannel,
     meta: ChatMeta,
     doc: LegalText,
-    particulars: { address: string; unit?: string; tenants?: string[]; otherLandlords?: string[]; acceptedBy?: string },
+    particulars: { address: string; unit?: string; tenants?: string[]; otherLandlords?: string[]; acceptedBy?: string; covers?: { address: string; unit?: string; tenants?: string[] }[] },
   ): Promise<{ acceptanceId: string; termsVersionId: string; organisationId: string; dated: string }> {
     const version = await this.currentVersion(doc);
     const now = new Date();
@@ -1078,6 +1093,7 @@ ${FOOTER}`;
       address: particulars.address,
       ...(particulars.unit ? { unit: particulars.unit } : {}),
       ...(particulars.tenants ? { tenants: particulars.tenants } : {}),
+      ...(particulars.covers ? { covers: particulars.covers } : {}),
     };
     const acc = await this.prisma.termsAcceptance.create({
       data: {
@@ -1090,6 +1106,47 @@ ${FOOTER}`;
       },
     });
     return { acceptanceId: acc.id, termsVersionId: version.id, organisationId: version.organisationId, dated: inWords(now) };
+  }
+
+  /**
+   * What a new version of the Terms or the Mandate would cover for this landlord (KO-RUL-18,
+   * LEG-04): every property whose Terms they accepted, or every tenancy and letting under the
+   * Mandate, while their latest acceptance is of an earlier text. Nothing is waiting for a
+   * landlord who has never accepted the document.
+   */
+  async versionUpdates(participantId: string): Promise<{ terms: { address: string }[]; mandate: { address: string; unit?: string; tenants?: string[] }[] }> {
+    const acceptances = await this.prisma.termsAcceptance.findMany({ where: { participantId }, include: { versions: { include: { termsVersion: { include: { document: true } } } } } });
+    const hashes = (kind: string) => acceptances.flatMap((a) => a.versions.filter((v) => v.termsVersion.document.kind === kind).map((v) => v.termsVersion.contentHash));
+    const outdated = (kind: string, doc: LegalText) => {
+      const h = hashes(kind);
+      return h.length > 0 && !h.includes(sha256(legalPlainText(doc)));
+    };
+    const terms = outdated("TERMS_OF_USE", TERMS_OF_USE)
+      ? [
+          ...(await this.prisma.building.findMany({ where: { landlordId: participantId, termsAcceptanceId: { not: null } } })).map((b) => ({ address: b.addressRaw })),
+          ...(await this.prisma.propertyParticipant.findMany({ where: { participantId, property: { buildingId: null } }, include: { property: true } })).map((l) => ({ address: l.property.addressRaw })),
+        ]
+      : [];
+    const mandate = outdated("MANDATE", REALTY_MANDATE)
+      ? (await this.prisma.mandate.findMany({ where: { status: "ACTIVE", service: { in: ["TENANCY_MANAGEMENT", "LETTING"] }, property: { participants: { some: { participantId } } } }, include: { property: { include: { buildingRecord: true } } } })).map((m) => ({
+          address: m.property.buildingRecord?.addressRaw ?? m.property.addressRaw,
+          ...(m.property.unit ? { unit: m.property.unit } : {}),
+          ...(Array.isArray((m.scope as { tenants?: unknown } | null)?.tenants) ? { tenants: (m.scope as { tenants: string[] }).tenants } : (m.scope as { tenant?: string } | null)?.tenant ? { tenants: [(m.scope as { tenant: string }).tenant] } : {}),
+        }))
+      : [];
+    return { terms, mandate };
+  }
+
+  /** The acceptance screen for a new version: the same layout, listing everything it covers. */
+  private updateScreen(key: "terms_update" | "mandate_update", covers: { address: string; unit?: string; tenants?: string[] }[]): LegalText {
+    const base = key === "terms_update" ? TERMS_OF_USE : REALTY_MANDATE;
+    const list = covers.map((c) => `• ${[c.unit, c.address].filter(Boolean).join(", ")}${c.tenants?.length ? ` (${names(c.tenants)})` : ""}`).join("\n");
+    const what = key === "terms_update" ? "all your properties" : "all your tenancies and lettings";
+    return {
+      ...base,
+      summary: `There's a new version of ${key === "mandate_update" ? "the " : ""}${base.title}. Accepting it once covers ${what}:\n${list}\n\nIt applies from the day you accept it. Until then, the version you accepted before keeps applying. Rent goes straight to your account. We record each payment.`,
+      acceptLine: `${base.title}, version ${base.version}. When you're ready, tap Accept and it will cover ${what}.`,
+    };
   }
 
   /** The letting Mandate for one unit: accepted on its own, scoped to that unit and service. */
@@ -1361,6 +1418,8 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
 
   /** A new unit, from the building and unit answers tapped and its typed name (KO-TN-03 to KO-TN-05). */
   private async prepareUnit(participantId: string, input: Record<string, unknown>, draft: Record<string, string>) {
+    const updates = await this.versionUpdates(participantId);
+    if (updates.terms.length) return { error: "A new version of the Terms of Use is waiting: ask_choice terms_update first (\"There's a new version of Kiataker's Terms of Use. Accepting it once covers all your properties.\"), then carry on." };
     if (draft.which_unit && draft.which_unit !== "new" && draft.unit) return { ready: true, note: "The unit on record is already chosen. Ask the route question." };
     const files = await this.prisma.building.findMany({ where: { landlordId: participantId, termsAcceptanceId: { not: null } }, orderBy: { createdAt: "asc" } });
     if (files.length === 0) return { error: "They have no Property File yet: a property comes first (KO-TN-01). Say so and offer Add a property." };
@@ -1417,6 +1476,8 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
 
   /** The tenancy to record, checked now and kept in the draft until the Realty Mandate is accepted (KO-TN-06 to KO-TN-13). */
   private async prepareTenancy(participantId: string, channel: ChatChannel, address: string, input: Record<string, unknown>, draft: Record<string, string>) {
+    const updates = await this.versionUpdates(participantId);
+    if (updates.terms.length) return { error: "A new version of the Terms of Use is waiting: ask_choice terms_update first, then carry on." };
     const unit = json<DraftUnit | null>(draft.unit, null);
     if (!unit) return { error: "Find the unit first: ask_choice which_unit, or the new-unit questions and prepare_unit." };
     const route = draft.tenancy_route;
@@ -1931,6 +1992,10 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
           buildings: ((f.structures as { name: string; type: string }[] | null) ?? []).map((x) => `${x.name} (${optionLabel("building_type", x.type) ?? x.type})`),
           units: links.filter((l) => l.property.buildingId === f.id).length,
         })),
+        versionUpdates: await this.versionUpdates(participantId).then((u) => [
+          ...(u.terms.length ? [`Kiataker's Terms of Use: ask_choice terms_update ("There's a new version of Kiataker's Terms of Use. Accepting it once covers all your properties.")`] : []),
+          ...(u.mandate.length ? [`Kiataker Realty Mandate: ask_choice mandate_update ("There's a new version of the Kiataker Realty Mandate. Accepting it once covers all your tenancies and lettings.")`] : []),
+        ]),
         decisions: open.map((d) => `${d.title} (${d.layer})`),
         decisionsMessage: open.length ? decisionsMessage(open) : undefined,
         calm,
