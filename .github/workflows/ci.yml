@@ -36,7 +36,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: psql "$DATABASE_URL" -c "CREATE DATABASE kiataker_shadow;" || true
+      # psql does not accept Prisma's ?schema= parameter, so connect with the plain URL.
+      - run: psql "postgresql://kiataker:kiataker@localhost:5432/kiataker_dev" -c "CREATE DATABASE kiataker_shadow;"
       - run: pnpm db:generate
       - run: pnpm db:migrate:deploy || pnpm db:migrate
       - name: Type-check

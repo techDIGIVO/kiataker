@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { REALTY_MANDATE, REALTY_MANDATE_LETTING, TERMS_OF_USE, fillLegal, legalPlainText } from "@kiataker/contracts";
-import { CHOICE_QUESTIONS, bedroomsFor, choiceReplyId, lcdaOptions, lgaOptions, matchTypedOption, parseChoiceReplyId, unitUseFor, useFromBuilding } from "./agent-choices.js";
+import { CHOICE_QUESTIONS, type ChoiceOption, bedroomsFor, choiceReplyId, lcdaOptions, lgaOptions, matchTypedOption, parseChoiceReplyId, unitUseFor, useFromBuilding } from "./agent-choices.js";
 import { AGENT_SYSTEM_PROMPT, onboardingGaps } from "./agent.prompt.js";
 import { propertyCategory } from "../admin/property-category.js";
 
@@ -64,7 +64,7 @@ describe("fixed-choice questions (Kiana brief)", () => {
   it("keeps every option within WhatsApp's title length", () => {
     for (const [key, q] of Object.entries(CHOICE_QUESTIONS)) {
       for (const o of q.options) expect(o.label.length, `${key}: ${o.label}`).toBeLessThanOrEqual(24);
-      for (const o of q.options) if (o.description) expect(o.description.length, `${key}: ${o.description}`).toBeLessThanOrEqual(72);
+      for (const o of q.options as ChoiceOption[]) if (o.description) expect(o.description.length, `${key}: ${o.description}`).toBeLessThanOrEqual(72);
     }
   });
 });

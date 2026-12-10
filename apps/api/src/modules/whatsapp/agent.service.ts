@@ -96,7 +96,7 @@ const names = (list: string[]) => (list.length <= 1 ? list.join("") : `${list.sl
 /** A date in words, Lagos time: "8 December 2026". */
 const inWords = (d: Date) => d.toLocaleDateString("en-GB", { timeZone: "Africa/Lagos", day: "numeric", month: "long", year: "numeric" });
 const lagosTime = (d: Date) => d.toLocaleTimeString("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit" });
-const PERIOD_WORDS: Record<string, string> = { annual: "a year", biannual: "every 6 months", quarterly: "a quarter", monthly: "a month" };
+const PERIOD_WORDS: Record<string, string> = { annual: "a year", biannual: "every 6 months", quarterly: "a quarter", monthly: "a month", weekly: "a week" };
 
 /** The Claude model the agent uses when the admin has not chosen a Claude model. */
 export const DEFAULT_AGENT_MODEL = "claude-sonnet-5-5";
@@ -194,7 +194,7 @@ const TOOLS = [
         length_months: { type: "number", description: "Only after Other: the length typed, in months" },
         no_fixed_end: { type: "boolean", description: "Only after Other: true for a tenancy with no fixed end" },
         rent_naira: { type: "number", description: "The rent per period in naira, in full (5m is 5000000)" },
-        rent_period: { type: "string", enum: ["annual", "biannual", "quarterly", "monthly"], description: "How often the rent is paid, as read from their typed answer (or tapped with rent_period)" },
+        rent_period: { type: "string", enum: ["annual", "biannual", "quarterly", "monthly", "weekly"], description: "How often the rent is paid, as read from their typed answer (or tapped with rent_period)" },
         service_charge_naira: { type: "number" },
         caution_fee_naira: { type: "number", description: "Tenant agreed but not moved in yet only" },
         landlord_address: { type: "string", description: "The address shown as the landlord's on this tenancy's agreement and rent receipts (5 to 300 characters)" },
@@ -1343,8 +1343,13 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
 
     let notified = `Our team will follow up on how to reach ${names(t.tenantNames as string[])}.`;
     if (t.channels && !t.moreTenants) {
+      // Each tenant is notified on their own channel; one without any is followed up by our team.
       const out = await this.tenancies.notify(participantId, tenancy.id);
-      notified = out.delivery.status === "sent" ? `We're notifying ${names(t.tenantNames as string[])} by ${t.channels}.` : `We'll notify ${names(t.tenantNames as string[])} by ${t.channels}.`;
+      const reached = out.deliveries.filter((d) => d.delivery.status !== "no_contact").map((d) => d.tenant);
+      const missed = out.deliveries.filter((d) => d.delivery.status === "no_contact").map((d) => d.tenant);
+      const sent = out.deliveries.some((d) => d.delivery.status === "sent");
+      notified = `${sent ? "We're notifying" : "We'll notify"} ${names(reached)} by ${t.channels}.${missed.length ? ` Our team will follow up on how to reach ${names(missed)}.` : ""}`;
+      if (missed.length) await this.requestHuman(participantId, channel, `No way to notify ${names(missed)} at ${unit.label}, ${unit.address}`);
     }
     for (const k of [...TENANCY_KEYS, "consents", "route_keep", "address_file", "unit_list_wanted"]) delete draft[k];
     if (existing) draft.rent_position_tenancy = tenancy.id;

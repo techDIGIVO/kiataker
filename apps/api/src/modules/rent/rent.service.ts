@@ -17,6 +17,15 @@ function periodMonths(frequency: string): number {
     default: return 12;
   }
 }
+/** The start of the next rent period: 7 days on for weekly rent, whole months otherwise. */
+export function nextPeriod(d: Date, frequency: string): Date {
+  if (frequency === "weekly") {
+    const x = new Date(d);
+    x.setDate(x.getDate() + 7);
+    return x;
+  }
+  return addMonths(d, periodMonths(frequency));
+}
 
 /**
  * Rent cycle (PRD §23, RENT, GJ-11). Charges are generated per period; the scan marks them
@@ -39,17 +48,16 @@ export class RentService {
     });
     const term = t?.terms[0];
     if (!t || !t.commencementDate || !term) return;
-    const months = periodMonths(term.frequency);
     const now = new Date();
 
     let start = new Date(t.commencementDate);
     let guard = 0;
-    while (addMonths(start, months) <= now && guard < 600) {
-      start = addMonths(start, months);
+    while (nextPeriod(start, term.frequency) <= now && guard < 3000) {
+      start = nextPeriod(start, term.frequency);
       guard++;
     }
-    for (const periodStart of [start, addMonths(start, months)]) {
-      const periodEnd = addMonths(periodStart, months);
+    for (const periodStart of [start, nextPeriod(start, term.frequency)]) {
+      const periodEnd = nextPeriod(periodStart, term.frequency);
       // Until the landlord says whether the current period is paid, it is neither due nor overdue (TEN-22).
       const status = t.rentPosition === "PENDING" && periodStart <= now ? "UNCONFIRMED" : "DUE";
       await this.prisma.rentCharge.upsert({
