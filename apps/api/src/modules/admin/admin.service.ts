@@ -107,6 +107,39 @@ export class AdminService {
   // ---- Field acquisition (PRD §3.2: LG and LCDA, then CDC, then CDA) ----
 
   /** Field links with how many landlords came in through each, and landlords per LG or LCDA. */
+  /**
+   * Get a tenant coverage (KO-GT-02): the communities Kiataker gets tenants in, set by Operations,
+   * and the addresses waiting to be placed in their community.
+   */
+  async lettingCoverage() {
+    const [row, waiting] = await Promise.all([
+      this.prisma.setting.findUnique({ where: { key: "letting.coverage" } }),
+      this.prisma.building.findMany({ where: { termsAcceptanceId: { not: null } }, orderBy: { updatedAt: "desc" }, take: 2000 }),
+    ]);
+    return {
+      communities: ((row?.value as { communities?: string[] } | undefined)?.communities ?? []),
+      addresses: waiting
+        .filter((b) => ((b.details as Record<string, unknown> | null) ?? {}).placementRequested && !((b.details as Record<string, unknown> | null) ?? {}).community)
+        .map((b) => ({ reference: b.reference, address: b.addressRaw, lga: b.lga, lcda: b.lcda, requestedAt: String(((b.details as Record<string, unknown>) ?? {}).placementRequested ?? "") })),
+    };
+  }
+
+  async setLettingCoverage(staffId: string, body: { communities?: unknown }) {
+    const communities = (Array.isArray(body.communities) ? body.communities : []).map((c) => String(c).trim()).filter(Boolean).slice(0, 500);
+    await this.prisma.setting.upsert({ where: { key: "letting.coverage" }, update: { value: { communities }, author: staffId }, create: { key: "letting.coverage", value: { communities }, author: staffId } });
+    return { communities };
+  }
+
+  /** Place an address in its community (KO-GT-02). The landlord is told the result in the chat when they return. */
+  async placeAddress(staffId: string, reference: string, body: { community?: unknown }) {
+    const b = await this.prisma.building.findUnique({ where: { reference } });
+    if (!b) throw new NotFound("Address not found");
+    const community = typeof body.community === "string" ? body.community.trim().slice(0, 160) : "";
+    if (!community) throw new Conflict("Enter the community");
+    await this.prisma.building.update({ where: { id: b.id }, data: { details: { ...((b.details as Record<string, unknown> | null) ?? {}), community, placedBy: staffId, placedAt: new Date().toISOString() } as object } });
+    return { reference, community };
+  }
+
   async acquisitionLinks() {
     const [links, profiles, eventRow] = await Promise.all([
       this.prisma.acquisitionLink.findMany({ orderBy: { createdAt: "desc" }, take: 500 }),

@@ -24,13 +24,14 @@ const PRIORITY = ["Critical", "Urgent", "Overdue", "Important", "Normal"] as con
 /** One decision waiting for the landlord (an Act Now item), with what settles it. */
 export interface Decision {
   key: string;
-  kind: "RENT_POSITION" | "OVERDUE_RENT";
+  kind: "RENT_POSITION" | "OVERDUE_RENT" | "WORKS_DONE";
   layer: Layer;
   priority: (typeof PRIORITY)[number];
   due: Date;
   title: string;
   tenancyId: string;
   chargeId?: string;
+  mandateId?: string;
 }
 
 /** The record facts the Menu, the layers and the next steps are chosen from. */
@@ -145,10 +146,19 @@ export class DecisionService implements OnModuleInit, OnModuleDestroy {
     return t.map((x) => x.id);
   }
 
+  /** Works for a letting the landlord arranges while `layer.maintenance` is Off, waiting to be confirmed done. */
+  private async worksWaiting(participantId: string): Promise<Decision[]> {
+    const lettings = await this.prisma.mandate.findMany({ where: { service: "LETTING", status: "ACTIVE", property: { participants: { some: { participantId } } } }, include: { property: true } });
+    return lettings
+      .filter((m) => ((m.scope as { works?: unknown[]; worksDone?: boolean } | null)?.works?.length ?? 0) > 0 && !(m.scope as { worksDone?: boolean }).worksDone)
+      .map((m) => ({ key: `works:${m.id}`, kind: "WORKS_DONE" as const, layer: "Tenancies" as Layer, priority: "Normal" as const, due: m.createdAt, title: `Works at ${m.property.unit ?? m.property.addressRaw}`, tenancyId: "", mandateId: m.id }));
+  }
+
   /** The landlord's open decisions, most pressing first. */
   async open(participantId: string): Promise<Decision[]> {
+    const works = await this.worksWaiting(participantId);
     const ids = await this.tenancyIds(participantId);
-    if (!ids.length) return [];
+    if (!ids.length) return works;
     const now = new Date();
     const [pending, overdue] = await Promise.all([
       this.prisma.tenancy.findMany({ where: { id: { in: ids }, rentPosition: "PENDING" }, include: { property: true } }),
@@ -159,11 +169,15 @@ export class DecisionService implements OnModuleInit, OnModuleDestroy {
       ...pending.map((t) => ({ key: `rent_position:${t.id}`, kind: "RENT_POSITION" as const, layer: "Tenancies" as Layer, priority: "Important" as const, due: t.createdAt, title: `Rent position for ${t.property.unit ?? t.property.addressRaw}`, tenancyId: t.id })),
       ...overdue.map((c) => ({ key: `overdue:${c.id}`, kind: "OVERDUE_RENT" as const, layer: "Tenancies" as Layer, priority: "Overdue" as const, due: c.dueDate, title: `Rent overdue for ${props.get(c.tenancyId)?.unit ?? props.get(c.tenancyId)?.addressRaw ?? "a unit"}`, tenancyId: c.tenancyId, chargeId: c.id })),
     ];
-    return items.sort(byPriority);
+    return [...items, ...works].sort(byPriority);
   }
 
   /** The words and options that open a decision (KO-FW-108, KO-FW-113). */
   async question(d: Decision): Promise<string> {
+    if (d.kind === "WORKS_DONE") {
+      const m = await this.prisma.mandate.findUnique({ where: { id: d.mandateId! }, include: { property: true } });
+      return `Are the works at ${m?.property.unit ?? "the unit"} done?`;
+    }
     const t = await this.prisma.tenancy.findUnique({ where: { id: d.tenancyId }, include: { property: { include: { buildingRecord: true } }, terms: { orderBy: { version: "desc" }, take: 1 }, participants: { include: { tenantProfile: true } } } });
     if (!t) return d.title;
     const tenants = t.participants.map((p) => p.tenantProfile.name);
@@ -207,7 +221,7 @@ export class DecisionService implements OnModuleInit, OnModuleDestroy {
   async facts(participantId: string): Promise<RecordFacts> {
     const [files, links, profile, acceptances] = await Promise.all([
       this.prisma.building.findMany({ where: { landlordId: participantId, termsAcceptanceId: { not: null } }, select: { id: true } }),
-      this.prisma.propertyParticipant.findMany({ where: { participantId }, include: { property: { include: { tenancies: { where: { status: { notIn: ["ENDED"] } }, select: { id: true } } } } } }),
+      this.prisma.propertyParticipant.findMany({ where: { participantId }, include: { property: { include: { tenancies: { where: { status: { notIn: ["ENDED"] } }, select: { id: true } }, mandates: { where: { service: "LETTING", status: "ACTIVE" }, select: { id: true } } } } } }),
       this.prisma.landlordProfile.findUnique({ where: { participantId } }),
       this.prisma.termsAcceptance.count({ where: { participantId } }),
     ]);
@@ -224,7 +238,8 @@ export class DecisionService implements OnModuleInit, OnModuleDestroy {
       unitsWithoutTenancy: links.filter((l) => l.property.tenancies.length === 0 && l.property.operatingState === "Occupied").length,
       addressesWithoutUnit: files.filter((f) => !unitBuildings.has(f.id)).length,
       tenancies: tenancyIds.length,
-      vacantUnits: links.filter((l) => l.property.tenancies.length === 0 && l.property.operatingState !== "Occupied").length,
+      // A vacant unit already being let (its letting Mandate accepted) is not offered Get a tenant again (KO-DB-07 rule 5).
+      vacantUnits: links.filter((l) => l.property.tenancies.length === 0 && l.property.operatingState !== "Occupied" && l.property.mandates.length === 0).length,
       tenanciesWithoutCondition: tenancyIds.filter((id) => !withCondition.some((c) => c.tenancyId === id)).length,
       acceptances,
       emailVerified: Boolean(data.emailVerifiedAt),
