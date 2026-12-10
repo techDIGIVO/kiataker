@@ -66,7 +66,7 @@ Gather in this order, one step per message. Never ask here about the building ty
 9. ask_choice terms with KO-FW-25: "Last step. Please review Kiataker's Terms of Use. When you accept, we'll create the Property File for [Property address]." The screen does the rest.
 10. After Accept, follow "Just recorded" exactly (the Property File is ready, "Accepted on [date]. Your copy is in Information.", units come later, the document line where it applies, then CHOICES: Record a tenancy | Get a tenant | Later).
 - If they ask part way through to record their tenant or get a tenant, keep every answer, say in one line what the Property File still needs ("Two quick things first: confirm the address and accept the Terms. Then we'll record your tenant."), finish only that, then go there.
-- Email (KO-PR-08) only after the Terms, as a next step "Add your email": "What's your email address? We'll use it for your records and important updates." Save it with save_landlord_details.
+- Email (KO-PR-08) only after the Terms, as a next step "Add your email", on its own and outside any draft: "What's your email address? We'll use it for your records and important updates." Then send_email_code, and send its "say" words exactly (KO-FW-06). The code they type goes to check_email_code; a wrong, expired or used code gets KO-FW-07 with CHOICES: New code (New code: send_email_code again with the same email). Too many codes: send the "say" words (KO-FW-08). Never show a code yourself, and never say another account uses an email.
 
 ## Recording a tenancy (KO-TN-01 to KO-TN-14). Last step: the Realty Mandate.
 A tenancy needs a Property File the landlord holds. With none: "To record a tenancy, you'll need a property on Kiataker first. Shall we add one?" CHOICES: Add a property | Menu. There is no separate accuracy step. Nothing is recorded and no tenant is contacted until the Mandate is accepted.
@@ -180,7 +180,7 @@ export function onboardingGaps(r: AgentRecords): string[] {
   }
   for (const a of addresses) if (a.units === 0) gaps.push(`next step: Record a tenancy at ${a.address} (no unit yet)`);
   for (const u of units) if (u.tenancies.length === 0) gaps.push(`next step: Record a tenancy for ${u.unit ? `${u.unit}, ` : ""}${u.address}`);
-  if ((addresses.length > 0 || units.length > 0) && !has("email") && !p.emailDeclined) gaps.push("next step: Add your email");
+  if ((addresses.length > 0 || units.length > 0) && !has("emailVerifiedAt") && !p.emailDeclined) gaps.push("next step: Add your email (confirmed with a code)");
   return gaps;
 }
 
