@@ -17,7 +17,7 @@ import { env } from "../../common/config/env.js";
 import { normalizePhone, readContact } from "./chat-input.util.js";
 import { AGENT_SYSTEM_PROMPT, buildAgentContext, historyToTurns, parseAgentReply, type AgentRecords } from "./agent.prompt.js";
 import {
-  ANOTHER_LGA, CHOICE_KEYS, CHOICE_QUESTIONS, DOC_KEYS, LETTING_KEYS, OUTSIDE_LAGOS, PROPERTY_KEYS, TENANCY_KEYS, UNIT_KEYS, bedroomsFor, choiceReplyId, lcdaOptions, lgaOptions,
+  ANOTHER_LGA, CHOICE_KEYS, CHOICE_QUESTIONS, DOC_KEYS, usesFor, LETTING_KEYS, OUTSIDE_LAGOS, PROPERTY_KEYS, TENANCY_KEYS, UNIT_KEYS, bedroomsFor, choiceReplyId, lcdaOptions, lgaOptions,
   matchTypedOption, optionLabel, parseChoiceReplyId, unitUseFor, useFromBuilding, type ChoiceKey, type ChoiceOption, type FixedChoiceKey,
 } from "./agent-choices.js";
 import type { OutMsg } from "./conversation.service.js";
@@ -226,14 +226,29 @@ const TOOLS = [
     input_schema: { type: "object", required: ["amount_naira", "paid_on"], properties: { amount_naira: { type: "number" }, paid_on: { type: "string", description: "YYYY-MM-DD, read day first" } } },
   },
   {
-    name: "save_letting_request",
-    description: "Save the open details of a request to find a tenant (letting): the asking rent and anything else they said. The property, availability and tenant preference are fixed-choice questions.",
+    name: "check_letting_area",
+    description: "Get a tenant (KO-GT-02): place the property in its community internally and check Kiataker covers it, before any Letting Instructions. Ask the landlord nothing about it. Send its \"say\" words exactly.",
+    input_schema: { type: "object", properties: { address_reference: { type: "string", description: "Only when they hold more than one Property File and the unit is new" } } },
+  },
+  {
+    name: "prepare_letting",
+    description:
+      "Get a tenant: save the typed parts of the Letting Instructions once the taps are in (KO-GT-03 to KO-GT-09). It returns what is still to ask, or the review lines. After Confirm, ask_choice letting_mandate.",
     input_schema: {
       type: "object",
-      required: ["asking_rent_naira"],
+      required: ["yearly_rent_naira", "start_date", "landlord_address"],
       properties: {
-        asking_rent_naira: { type: "number", description: "The rent they want per period, in naira" },
-        notes: { type: "string", description: "Anything else they want our team to know" },
+        yearly_rent_naira: { type: "number" },
+        lowest_rent_naira: { type: "number", description: "Only when the rent is negotiable" },
+        start_date: { type: "string", description: "Proposed start, YYYY-MM-DD, today or later" },
+        caution_fee_naira: { type: "number" },
+        service_charge_naira: { type: "number", description: "Each time it is paid" },
+        bill_amounts: { type: "object", description: "Approximate unpaid amounts in naira for bills answered Yes: electricity, water, waste, service", properties: { electricity: { type: "number" }, water: { type: "number" }, waste: { type: "number" }, service: { type: "number" } } },
+        works_other: { type: "string", description: "After Other in works_needed: what it is (up to 200 characters)" },
+        association_name: { type: "string", description: "After Yes to letting_association" },
+        other_conditions: { type: "string", description: "One message, 3 to 500 characters, or None" },
+        door_person: { type: "string", description: "After Someone else: who opens the door (name only; our team takes the number later)" },
+        landlord_address: { type: "string", description: "The address on the agreement and rent receipts; pre-filled from their latest tenancy when on record" },
       },
     },
   },
@@ -622,8 +637,9 @@ export class AgentService {
   /** Open one decision in one message with its own buttons (KO-DB-05, KO-FW-108, KO-FW-113). */
   private async openDecision(d: Decision, channel: ChatChannel, address: string, state: AgentState): Promise<OutMsg[]> {
     const draft = (state.draft ??= {});
-    const key: ChoiceKey = d.kind === "RENT_POSITION" ? "rent_position" : "overdue_rent";
+    const key: ChoiceKey = d.kind === "RENT_POSITION" ? "rent_position" : d.kind === "WORKS_DONE" ? "works_done" : "overdue_rent";
     if (d.kind === "RENT_POSITION") draft.rent_position_tenancy = d.tenancyId;
+    else if (d.kind === "WORKS_DONE") draft.works_mandate = d.mandateId!;
     else draft.overdue_charge = d.chargeId!;
     const options = CHOICE_QUESTIONS[key].options;
     state.pending = { key, options };
@@ -672,29 +688,57 @@ export class AgentService {
       doc = fillLegal(REALTY_MANDATE, await this.mandateValues(t));
       options = DOC_OPTIONS;
     } else if (key === "letting_mandate") {
-      const missing = [];
-      if (!draft.which_property) missing.push("ask_choice which_property");
-      if (!draft.letting_availability) missing.push("ask_choice letting_availability");
-      if (!draft.asking_rent) missing.push("save_letting_request with the asking rent");
-      if (!draft.tenant_preference) missing.push("ask_choice tenant_preference");
-      if (missing.length) return { error: `Before the Mandate: ${missing.join(", ")}` };
-      const prop = participantId ? (await this.properties.listForLandlord(participantId)).find((p) => p.reference === draft.which_property) : undefined;
-      const answers = [
-        `Unit: ${prop?.addressRaw ?? draft.which_property}`,
-        `Ready: ${optionLabel("letting_availability", draft.letting_availability)}`,
-        `Yearly rent: ₦${Number(draft.asking_rent).toLocaleString("en-NG")}`,
-        `Preferred tenant: ${optionLabel("tenant_preference", draft.tenant_preference)}`,
-        draft.letting_notes ? `Other conditions: ${draft.letting_notes}` : null,
-      ].filter(Boolean).join("\n");
+      const review = json<string[] | null>(draft.letting_review, null);
+      const unit = json<DraftUnit | null>(draft.unit, null);
+      if (!review || !unit) return { error: "Call prepare_letting and have the landlord confirm the review before the letting screen." };
       doc = fillLegal(REALTY_MANDATE_LETTING, {
         "Payment line": "Rent and the caution fee go straight to your account.",
-        "Letting answers": answers,
-        "Unit label": prop?.addressRaw ?? "the unit",
+        "Letting answers": review.join("\n"),
+        "Unit label": unit.label,
         Payer: "you",
         "Visit charge line": "",
         "No agency fees": "you pay no",
       });
       options = DOC_OPTIONS;
+    } else if (key === "letting_unit") {
+      const fit = participantId ? (await this.unitsThatCanTakeATenancy(participantId)) : [];
+      const vacant: typeof fit = [];
+      for (const u of fit) if ((await this.prisma.property.findUnique({ where: { id: u.propertyId } }))?.operatingState !== "Occupied") vacant.push(u);
+      if (vacant.length === 0) {
+        draft.which_unit = "new";
+        return { skipped: "No vacant unit is on record. Call check_letting_area first (ask which property, by address, only if they hold more than one), then the new-unit questions." };
+      }
+      if (vacant.length === 1 && !draft.unit_list_wanted) {
+        this.takeUnit(draft, vacant[0]!);
+        return { selected: `${vacant[0]!.label}, ${vacant[0]!.address}`, note: "Their only vacant unit was taken. Call check_letting_area, then name the unit in the first question: \"Is [Unit label] ready to let as it is?\"" };
+      }
+      options = [...vacant.slice(0, 9).map((u) => ({ id: u.propertyId, label: u.label.slice(0, 24), description: u.address.slice(0, 72) })), { id: "new", label: "A unit not listed yet" }];
+    } else if (key === "works_needed") {
+      const ticked = json<string[]>(draft.works, []);
+      options = CHOICE_QUESTIONS.works_needed.options.filter((o) => !ticked.includes(o.id) && (o.id !== "DONE" || ticked.length > 0));
+    } else if (key === "meter_shared") {
+      const unit = json<DraftUnit | null>(draft.unit, null);
+      if (draft.meter === "NONE_ESTIMATED" || unit?.unitType === "UT-08") return { skipped: "Not asked for a Whole house or No meter. Carry on." };
+      options = CHOICE_QUESTIONS.meter_shared.options;
+    } else if (key === "permitted_use") {
+      const unit = json<DraftUnit | null>(draft.unit, null);
+      const uses = unit ? usesFor(unit.propertyId ? await this.unitFacts(unit.propertyId) : unit) : [];
+      if (uses.length === 1) {
+        draft.permitted_use = uses[0]!;
+        return { skipped: `Only one use fits: ${optionLabel("permitted_use", uses[0])}. It is recorded; name it in your next message.` };
+      }
+      options = CHOICE_QUESTIONS.permitted_use.options.filter((o) => uses.includes(o.id));
+    } else if (key === "letting_association") {
+      const unit = json<DraftUnit | null>(draft.unit, null);
+      const file = await this.prisma.building.findUnique({ where: { id: unit?.addressFileId || draft.address_file || "" } });
+      if (((file?.details as Record<string, unknown> | null) ?? {}).association) return { skipped: "The association answer is already on the Property File: it is a line in the review. Carry on." };
+      options = CHOICE_QUESTIONS.letting_association.options;
+    } else if (key === "works_done") {
+      const item = participantId ? (await this.decisions.open(participantId)).find((d) => d.kind === "WORKS_DONE") : undefined;
+      if (!item) return { skipped: "No works are waiting to be confirmed." };
+      draft.works_mandate = item.mandateId!;
+      message = await this.decisions.question(item);
+      options = CHOICE_QUESTIONS.works_done.options;
     } else if (key === "which_property") {
       const props = participantId ? await this.properties.listForLandlord(participantId) : [];
       if (props.length === 0) return { error: "They have no unit on record yet. A unit is added when they record a tenancy." };
@@ -796,10 +840,39 @@ export class AgentService {
     if (key === "letting_mandate") {
       if (picked.id !== ACCEPT) return "They tapped Not now on the Letting Instructions and Mandate. Nothing is listed; the answers are kept. Send KO-FW-49 exactly, with Review and accept and Menu quick replies.";
       const done = await this.acceptLettingMandate(await ensure(), channel, meta, draft);
-      for (const k of LETTING_KEYS) delete draft[k];
       return done
-        ? `They accepted the Letting Instructions and the Realty Mandate for letting just now, for ${done.what}. Send: "Thank you, [First name]. Your Letting Instructions for [Unit label] are approved. Accepted on ${done.dated}. Your copy is in Information." Then say a Kiataker inspector visits to take photos before the listing goes live, and our team will arrange to meet them to confirm their details. Do not ask any letting question again.`
-        : "The unit for the letting could not be found. Apologise and ask which unit again.";
+        ? `They accepted the Letting Instructions, the Agency fees and the Realty Mandate for letting just now, for ${done.what}. Send: "Thank you, [First name]. Your Letting Instructions for [Unit label] are approved. Accepted on ${done.dated}. Your copy is in Information." Then: before the listing goes live, a Kiataker inspector visits to take photos so prospective tenants can see what the property looks like${done.works ? ", once the works are done (please arrange the work, then tap Confirm when it's done)" : ""}, and our team will arrange to meet them to confirm their details.${done.works ? "" : " Then \"Our team will contact you to agree a day for the inspector's visit.\""} Then the next steps. Never ask a letting question again.`
+        : "The letting draft was incomplete. Apologise and start Get a tenant again.";
+    }
+    if (key === "letting_unit") {
+      for (const k of [...LETTING_KEYS, "letting_area_ok", "letting_waiting", "letting_review"]) delete draft[k];
+      if (picked.id === "new") {
+        draft.which_unit = "new";
+        return "They chose A unit not listed yet. Call check_letting_area first (ask which property, by address, only if they hold more than one), then the new-unit questions; occupied or vacant is never asked.";
+      }
+      const participantId = await ensure();
+      const unit = (await this.unitsThatCanTakeATenancy(participantId)).find((u) => u.propertyId === picked.id);
+      if (!unit) return "That unit can no longer be let. Ask which unit again.";
+      this.takeUnit(draft, unit);
+      return `They chose ${unit.label}, ${unit.address}. Call check_letting_area, then "Is ${unit.label} ready to let as it is?" (ask_choice ready_to_let).`;
+    }
+    if (key === "works_needed") {
+      if (picked.id === "DONE") return "They tapped Done. The works are saved. Ask the next letting question.";
+      const ticked = json<string[]>(draft.works, []);
+      draft.works = JSON.stringify([...ticked, picked.id]);
+      return picked.id === "OTHER"
+        ? "They chose Other: ask what it is (typed, up to 200 characters; pass it later as works_other), then ask_choice works_needed again for more, or Done."
+        : `They added ${picked.label}. ask_choice works_needed again ("Any other work? Choose another, or Done.").`;
+    }
+    if (key === "works_done") {
+      const mandateId = draft.works_mandate;
+      delete draft.works_mandate;
+      if (!mandateId || picked.id !== "confirm") return "They tapped Not yet. The item stays open. Confirm in one line.";
+      const participantId = await ensure();
+      const m = await this.prisma.mandate.findUniqueOrThrow({ where: { id: mandateId }, include: { property: true } });
+      await this.prisma.mandate.update({ where: { id: mandateId }, data: { scope: { ...((m.scope as Record<string, unknown>) ?? {}), worksDone: true, worksDoneAt: new Date().toISOString() } as object } });
+      await this.requestHuman(participantId, channel, `Works done: agree a day for the pre-listing inspection of ${m.property.unit ?? m.property.addressRaw}`);
+      return "They confirmed the works are done. Say: \"Thank you. Our team will contact you to agree a day for the inspector's visit.\" Then any other decisions, or the calm state.";
     }
     if (key === "lga") {
       if (picked.id === OUTSIDE_LAGOS) {
@@ -840,14 +913,11 @@ export class AgentService {
     if (key === "tenancy_route") {
       if (picked.id === "get_tenant") {
         const unit = json<DraftUnit | null>(draft.unit, null);
+        const keep = draft.unit;
         for (const k of TENANCY_KEYS) delete draft[k];
-        if (unit?.propertyId) {
-          const prop = await this.prisma.property.findUnique({ where: { id: unit.propertyId } });
-          if (prop) draft.which_property = prop.reference;
-          return `They tapped Get a tenant for ${unit.label}. No tenancy draft is kept. Go to Get a tenant for that unit, with nothing re-asked: ask_choice letting_availability next.`;
-        }
-        await this.requestHuman(await ensure(), channel, `Get a tenant for a new unit${unit ? ` (${unit.label}, ${unit.address})` : ""}`);
-        return "They tapped Get a tenant for a unit not on record yet. No tenancy draft is kept and a case is open. Say: \"Our team will contact you to set up getting a tenant for this unit.\"";
+        delete draft.consents;
+        if (keep) draft.unit = keep;
+        return `They tapped Get a tenant${unit ? ` for ${unit.label}` : ""}. No tenancy draft is kept; the unit and its answers move to the letting. Call check_letting_area, then go straight into the Letting Instructions (ask_choice ready_to_let), with nothing re-asked.`;
       }
       draft.tenancy_route = picked.id;
       return saved;
@@ -1149,26 +1219,192 @@ ${FOOTER}`;
     };
   }
 
-  /** The letting Mandate for one unit: accepted on its own, scoped to that unit and service. */
-  private async acceptLettingMandate(participantId: string, channel: ChatChannel, meta: ChatMeta, draft: Record<string, string>): Promise<{ what: string; dated: string } | null> {
-    const prop = (await this.properties.listForLandlord(participantId)).find((p) => p.reference === draft.which_property);
-    if (!prop) return null;
-    const acc = await this.accept(participantId, channel, meta, REALTY_MANDATE_LETTING, { address: prop.addressRaw });
-    const scope = {
-      availability: optionLabel("letting_availability", draft.letting_availability) ?? null,
-      tenantPreference: optionLabel("tenant_preference", draft.tenant_preference) ?? null,
-      askingRentNaira: draft.asking_rent ? Number(draft.asking_rent) : null,
-      notes: draft.letting_notes ?? null,
+  // ---- Getting a tenant (KO-GT-01 to KO-GT-12) ----
+
+  /** The community an address is placed in: set by our team, or by a Yes in event mode (KO-GT-02, KO-PR-07). */
+  private communityOf(file: { details: unknown }): string | null {
+    const d = (file.details as Record<string, unknown> | null) ?? {};
+    if (typeof d.community === "string" && d.community) return d.community;
+    const cda = d.cdaWithin as { cda?: string; answer?: string } | null | undefined;
+    return cda?.answer === "Yes" && cda.cda ? cda.cda : null;
+  }
+
+  /**
+   * Place the property in its community, internally, and check Kiataker covers it (KO-GT-02):
+   * covered goes straight into the Letting Instructions; not covered records the interest; not yet
+   * placed opens a case for our team, and Get a tenant waits. Nothing about it is asked.
+   */
+  private async checkLettingArea(participantId: string, channel: ChatChannel, input: Record<string, unknown>, draft: Record<string, string>) {
+    const unit = json<DraftUnit | null>(draft.unit, null);
+    let fileId = unit?.addressFileId || draft.address_file || "";
+    if (!fileId) {
+      const files = await this.prisma.building.findMany({ where: { landlordId: participantId, termsAcceptanceId: { not: null } } });
+      const ref = typeof input.address_reference === "string" ? input.address_reference.trim().toUpperCase() : "";
+      const f = ref ? files.find((x) => x.reference.toUpperCase() === ref) : files.length === 1 ? files[0] : undefined;
+      if (!f) return { error: files.length ? "Ask which property, by address, and pass its address_reference." : "To get a tenant, you'll need a property on Kiataker first. Shall we add one?" };
+      fileId = f.id;
+      draft.address_file = f.id;
+    }
+    const file = await this.prisma.building.findUnique({ where: { id: fileId } });
+    if (!file) return { error: "That address is not on their account." };
+    const community = this.communityOf(file);
+    const covered = ((await this.prisma.setting.findUnique({ where: { key: "letting.coverage" } }))?.value as { communities?: string[] } | undefined)?.communities ?? [];
+    const details = (file.details as Record<string, unknown> | null) ?? {};
+    if (!community) {
+      if (!details.placementRequested) {
+        await this.prisma.building.update({ where: { id: file.id }, data: { details: { ...details, placementRequested: new Date().toISOString() } as object } });
+        await this.requestHuman(participantId, channel, `Place ${file.addressRaw} in its community for Get a tenant`);
+      }
+      draft.letting_waiting = file.id;
+      return { outcome: "not_placed", say: "We'll check this address and let you know shortly.", note: "Get a tenant waits: take no Letting Instructions now. The unit stays chosen." };
+    }
+    if (!covered.some((c) => c.toLowerCase() === community.toLowerCase())) {
+      await this.prisma.building.update({ where: { id: file.id }, data: { details: { ...details, lettingInterest: new Date().toISOString() } as object } });
+      for (const k of LETTING_KEYS) delete draft[k];
+      return { outcome: "not_covered", say: "We can't get a tenant for this property yet. We've noted your interest.", note: "Never name the community or say why. Then the next steps." };
+    }
+    delete draft.letting_waiting;
+    draft.letting_area_ok = file.id;
+    return { outcome: "covered", note: unit ? "Go straight into the Letting Instructions: ask_choice ready_to_let first." : "Now the new-unit questions (same_building or building_type, unit type), then prepare_unit, then ask_choice ready_to_let." };
+  }
+
+  /** The typed parts of the Letting Instructions, checked against the taps, then the review (KO-GT-03 to KO-GT-10). */
+  private async prepareLetting(participantId: string, input: Record<string, unknown>, draft: Record<string, string>) {
+    const unit = json<DraftUnit | null>(draft.unit, null);
+    if (!unit) return { error: "Choose the unit first: ask_choice letting_unit, or the new-unit questions and prepare_unit." };
+    if (!draft.letting_area_ok) return { error: "Call check_letting_area first." };
+    const need = (k: string, q = k) => (!draft[k] ? `ask_choice ${q}` : null);
+    const missing = [
+      need("ready_to_let"),
+      draft.ready_to_let === "NEEDS_WORK" && !json<string[]>(draft.works, []).length ? "ask_choice works_needed" : null,
+      need("meter"),
+      need("bill_electricity"), need("bill_water"), need("bill_waste"), need("bill_service"),
+      need("letting_length"), need("letting_frequency"), need("rent_negotiable"), need("caution_required"), need("letting_service_charge"),
+      draft.letting_service_charge === "yes" && !draft.service_charge_frequency ? "ask_choice service_charge_frequency" : null,
+      need("letting_agreement"), need("door_opener"), need("viewing_days"),
+    ].filter(Boolean);
+    const uses = usesFor(unit.propertyId ? await this.unitFacts(unit.propertyId) : unit);
+    if (uses.length === 1) draft.permitted_use = uses[0]!;
+    else if (!draft.permitted_use) missing.push("ask_choice permitted_use");
+    const file = await this.prisma.building.findUnique({ where: { id: unit.addressFileId || draft.address_file || "" } });
+    const fileDetails = (file?.details as Record<string, unknown> | null) ?? {};
+    const assocOnFile = (fileDetails.association as { answer: string; name?: string | null } | undefined) ?? null;
+    if (!assocOnFile && !draft.letting_association) missing.push("ask_choice letting_association");
+    if (missing.length) return { error: `Still to ask: ${missing.join(", ")}` };
+
+    const naira = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : undefined);
+    const rent = naira(input.yearly_rent_naira);
+    if (!rent || rent < 1000) return { error: "Ask the yearly rent in naira." };
+    const lowest = naira(input.lowest_rent_naira);
+    if (draft.rent_negotiable === "yes" && (!lowest || lowest > rent)) return { error: "Ask the lowest yearly rent they'd accept (no more than the yearly rent). Only Kiataker sees it." };
+    const start = new Date(`${String(input.start_date ?? "")}T00:00:00Z`);
+    if (Number.isNaN(start.getTime()) || start < new Date(new Date().toDateString())) return { error: "Ask the proposed start date (today or later)." };
+    const caution = draft.caution_required === "yes" ? naira(input.caution_fee_naira) : undefined;
+    if (draft.caution_required === "yes" && !caution) return { error: "Ask how much the caution fee is." };
+    const serviceCharge = draft.letting_service_charge === "yes" ? naira(input.service_charge_naira) : undefined;
+    if (draft.letting_service_charge === "yes" && !serviceCharge) return { error: "Ask how much the service charge is each time." };
+    const bills = ["electricity", "water", "waste", "service"].map((b) => ({ bill: b, answer: draft[`bill_${b}`]!, amount: naira((input.bill_amounts as Record<string, unknown> | undefined)?.[b]) }));
+    const conditions = typeof input.other_conditions === "string" && input.other_conditions.trim() && !/^none$/i.test(input.other_conditions.trim()) ? input.other_conditions.trim().slice(0, 500) : null;
+    if (conditions && conditions.length < 3) return { error: "Other conditions must be 3 to 500 characters, or None." };
+    const landlordAddress = typeof input.landlord_address === "string" ? input.landlord_address.trim().slice(0, 300) : "";
+    if (landlordAddress.length < 5) return { error: "Ask: \"What address should we show as yours on the tenancy agreement and rent receipts? Your tenant sees it only there.\"" };
+    const works = json<string[]>(draft.works, []);
+    const worksOther = typeof input.works_other === "string" ? input.works_other.trim().slice(0, 200) : "";
+    const association = assocOnFile ?? { answer: draft.letting_association!, name: typeof input.association_name === "string" ? input.association_name.trim().slice(0, 160) : null };
+    const door = draft.door_opener === "NOMINEE" ? (typeof input.door_person === "string" ? input.door_person.trim().slice(0, 160) : "the person you name") : "You";
+    const label = (k: FixedChoiceKey, v?: string) => optionLabel(k, v) ?? v ?? "";
+    const letting = {
+      unit: unit.label, address: unit.address, ready: draft.ready_to_let, works: works.map((w) => (w === "OTHER" && worksOther ? `OTHER: ${worksOther}` : w)),
+      meter: draft.meter, meterShared: draft.meter_shared ?? null, bills, rentYearlyNaira: rent, negotiable: draft.rent_negotiable === "yes", lowestRentNaira: lowest ?? null,
+      length: draft.letting_length, startDate: start.toISOString(), use: draft.permitted_use, frequency: draft.letting_frequency, cautionNaira: caution ?? null,
+      serviceChargeNaira: serviceCharge ?? null, serviceChargeFrequency: draft.service_charge_frequency ?? null, association, conditions, agreement: draft.letting_agreement,
+      door: draft.door_opener, doorPerson: draft.door_opener === "NOMINEE" ? door : null, viewingDays: draft.viewing_days, landlordAddress,
     };
+    draft.letting = JSON.stringify(letting);
+    const workLine = works.length ? works.map((w) => (w === "OTHER" ? worksOther || "Other" : label("works_needed", w))).join(", ") : "";
+    const review = [
+      `Ready to let: ${label("ready_to_let", draft.ready_to_let)}${workLine ? ` (${workLine})` : ""}`,
+      `Meter: ${label("meter", draft.meter)}${draft.meter_shared ? `, ${label("meter_shared", draft.meter_shared).toLowerCase()}` : ""}`,
+      `Unpaid bills: ${bills.map((b) => `${b.bill === "service" ? "service charge" : b.bill} ${b.answer === "YES" ? `yes${b.amount ? ` (about ₦${b.amount.toLocaleString("en-NG")})` : ""}` : b.answer === "NO" ? "no" : "not sure"}`).join(", ")}`,
+      `Rent: ₦${rent.toLocaleString("en-NG")} a year, paid ${label("letting_frequency", draft.letting_frequency).toLowerCase()}${draft.rent_negotiable === "yes" ? `, negotiable (lowest ₦${lowest!.toLocaleString("en-NG")}, seen only by Kiataker)` : ", not negotiable"}`,
+      `Length and start: ${label("letting_length", draft.letting_length)}, from ${inWords(start)}`,
+      `Permitted use: ${label("permitted_use", draft.permitted_use)}`,
+      `Move-in charges: caution fee ${caution ? `₦${caution.toLocaleString("en-NG")}` : "none"}; service charge ${serviceCharge ? `₦${serviceCharge.toLocaleString("en-NG")}, ${label("service_charge_frequency", draft.service_charge_frequency).toLowerCase()}` : "none"}; association: ${association.answer === "YES" ? association.name || "yes" : label("letting_association", association.answer).toLowerCase()}`,
+      `Other conditions: ${conditions ?? "None"}`,
+      `Agreement: ${label("letting_agreement", draft.letting_agreement)}`,
+      `Viewings: ${door === "You" ? "you open the door" : `${door} opens the door`}, ${label("viewing_days", draft.viewing_days).toLowerCase()}`,
+      `Address on your documents: ${landlordAddress}. Your tenant sees it only on the agreement and receipts.`,
+      "Your listing shows: No history on Kiataker yet.",
+    ];
+    draft.letting_review = JSON.stringify(review);
+    const anyBill = bills.some((b) => b.answer !== "NO");
+    return {
+      ready: true,
+      review,
+      next: `Send "Here are your Letting Instructions for ${unit.label}, ${unit.address}:" with the review lines as one message, then "Is this right?" with CHOICES: Confirm | Not quite right.${anyBill ? " Before the review, say once: \"Thank you. Unpaid bills are settled by you before move-in, so your new tenant never takes on an old bill. Our team will follow up.\"" : ""} On Confirm, ask_choice letting_mandate with KO-FW-43.`,
+    };
+  }
+
+  /** What a unit on record is, for the permitted use. */
+  private async unitFacts(propertyId: string): Promise<{ use?: string; unitType?: string; buildingType?: string }> {
+    const p = await this.prisma.property.findUnique({ where: { id: propertyId } });
+    const d = (p?.details as Record<string, unknown> | null) ?? {};
+    return { use: p?.unitUse && p.unitUse !== "RESIDENTIAL" ? "business" : "home", unitType: d.unitType as string | undefined, buildingType: d.buildingType as string | undefined };
+  }
+
+  /** A unit described in chat gets its own Property File under the address (KO-TN-04, KO-GT-11). */
+  private async ensureUnit(participantId: string, unit: DraftUnit, state: string): Promise<string> {
+    if (unit.propertyId) return unit.propertyId;
+    const file = await this.prisma.building.findUniqueOrThrow({ where: { id: unit.addressFileId } });
+    const structures = (file.structures as { name: string; type: string }[] | null) ?? [];
+    if (!structures.some((s) => s.name === unit.building)) await this.prisma.building.update({ where: { id: file.id }, data: { structures: [...structures, { name: unit.building!, type: unit.buildingType! }] } });
+    const res = await this.buildings.addUnit(participantId, file.id, { unitUse: unitUseFor(unit.use, unit.unitType) as UnitUse, label: unit.label });
+    await this.prisma.property.update({
+      where: { id: res.unit.id },
+      data: {
+        type: optionLabel(unit.use === "business" ? "unit_type_business" : "unit_type_home", unit.unitType) ?? null,
+        building: unit.building,
+        operatingState: state,
+        details: { buildingType: unit.buildingType, buildingTypeLabel: optionLabel("building_type", unit.buildingType), unitType: unit.unitType, bedrooms: unit.bedrooms ?? null, facilities: unit.facilities ?? null },
+      },
+    });
+    await this.prisma.propertyParticipant.updateMany({ where: { propertyId: res.unit.id, participantId }, data: { basis: file.basis ?? "PB_01_INDIVIDUAL_RESIDENTIAL", authorityEvidence: (file.authorityEvidence ?? undefined) as object | undefined } });
+    return res.unit.id;
+  }
+
+  /**
+   * One Accept on the letting screen (KO-GT-11): the Letting Instructions approved and locked, the
+   * Agency fees approved with consent to collection, and the Realty Mandate for letting accepted,
+   * for this unit and this version. A new unit's Property File is created now. Then the
+   * pre-listing inspection: a day is agreed with our team, after the works where work is needed.
+   */
+  private async acceptLettingMandate(participantId: string, channel: ChatChannel, meta: ChatMeta, draft: Record<string, string>): Promise<{ what: string; dated: string; works: boolean } | null> {
+    const unit = json<DraftUnit | null>(draft.unit, null);
+    const l = json<Record<string, unknown> | null>(draft.letting, null);
+    if (!unit || !l) return null;
+    const acc = await this.accept(participantId, channel, meta, REALTY_MANDATE_LETTING, { address: unit.address, unit: unit.label });
+    const propertyId = await this.ensureUnit(participantId, unit, "Vacant");
+    const works = (l.works as string[]).length > 0;
     await this.prisma.$transaction([
       this.prisma.mandate.create({
-        data: { propertyId: prop.id, organisationId: acc.organisationId, termsVersionId: acc.termsVersionId, acceptanceId: acc.acceptanceId, service: "LETTING", scope, status: "ACTIVE", effectiveFrom: new Date(), createdBy: participantId },
+        data: {
+          propertyId, organisationId: acc.organisationId, termsVersionId: acc.termsVersionId, acceptanceId: acc.acceptanceId, service: "LETTING",
+          scope: { ...l, agencyFees: { rate: "5% of the rent", payer: "the new tenant", approved: true, consentToCollection: true }, worksDone: !works, version: 1, lockedAt: new Date().toISOString() } as object,
+          status: "ACTIVE", effectiveFrom: new Date(), createdBy: participantId,
+        },
       }),
-      this.prisma.propertyTimelineEvent.create({
-        data: { propertyId: prop.id, eventType: "mandate.accepted", summary: `Letting Mandate accepted (${REALTY_COMPANY}): find a tenant, ${scope.availability ?? "availability not stated"}, asking ₦${(scope.askingRentNaira ?? 0).toLocaleString("en-NG")}` },
-      }),
+      this.prisma.propertyTimelineEvent.create({ data: { propertyId, eventType: "mandate.accepted", summary: `Letting Instructions approved and Realty Mandate for letting accepted (${REALTY_COMPANY}): ₦${Number(l.rentYearlyNaira).toLocaleString("en-NG")} a year` } }),
     ]);
-    return { what: `${prop.addressRaw} (${scope.availability ?? "availability not stated"}, asking ₦${(scope.askingRentNaira ?? 0).toLocaleString("en-NG")}, ${scope.tenantPreference ?? "no preference"})`, dated: acc.dated };
+    const file = await this.prisma.building.findUnique({ where: { id: unit.addressFileId || draft.address_file || "" } });
+    if (file && !((file.details as Record<string, unknown> | null) ?? {}).association) {
+      await this.prisma.building.update({ where: { id: file.id }, data: { details: { ...((file.details as Record<string, unknown> | null) ?? {}), association: l.association } as object } });
+    }
+    const bills = (l.bills as { bill: string; answer: string }[]).filter((b) => b.answer !== "NO");
+    if (bills.length) await this.requestHuman(participantId, channel, `Unpaid bills to settle before move-in at ${unit.label}, ${unit.address}: ${bills.map((b) => `${b.bill} (${b.answer.toLowerCase()})`).join(", ")}`);
+    if (!works) await this.requestHuman(participantId, channel, `Agree a day for the pre-listing inspection of ${unit.label}, ${unit.address}`);
+    await this.requestHuman(participantId, channel, `Meet the landlord to confirm their details for the letting of ${unit.label}, ${unit.address}`);
+    for (const k of [...LETTING_KEYS, "letting_area_ok", "letting_waiting", "letting_review", "address_file"]) delete draft[k];
+    return { what: `${unit.label}, ${unit.address}`, dated: acc.dated, works };
   }
 
   private toOut(raw: string): OutMsg[] {
@@ -1245,7 +1481,8 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
       if (name === "check_email_code") return await this.checkEmailCode(await ensure(), String(input.code ?? ""));
       if (name === "save_rent_paid") return await this.saveRentPaid(await ensure(), input, draft);
       if (name === "report_payment") return await this.reportPayment(await ensure(), input, draft);
-      if (name === "save_letting_request") return this.saveLettingRequest(input, draft);
+      if (name === "check_letting_area") return await this.checkLettingArea(await ensure(), channel, input, draft);
+      if (name === "prepare_letting") return await this.prepareLetting(await ensure(), input, draft);
       if (name === "request_property_management") return await this.requestPropertyManagement(await ensure(), channel, input);
       if (name === "get_account_summary") return await this.accountSummary(await this.findParticipant(channel, address));
       if (name === "open_case") return await this.requestHuman(await ensure(), channel, `${input.urgent === true ? "URGENT: " : ""}${String(input.reason ?? "")}`);
@@ -1712,7 +1949,8 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
     return [
       `The tenancy for ${names(t.tenantNames as string[])} at ${unit.label}, ${unit.address} is on record.`,
       `Send: "Thank you, [First name]. The tenancy for ${names(t.tenantNames as string[])} at ${unit.label} is on record. Accepted on ${acc.dated}. Your copy is in Information." and "${notified}"`,
-      existing ? "Then their first decision: ask_choice rent_position (the question's words are set for you; pass any message)." : "Then the next steps.",
+      `Then "Is there another unit at this address?" with CHOICES: Record a tenancy | Get a tenant | No.`,
+      existing ? "Then the decisions message (the rent position is their first decision), then the next steps." : "Then the next steps.",
     ].join(" ");
   }
 
@@ -1822,14 +2060,6 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
     delete draft.payment_charge;
     delete draft.overdue_charge;
     return { recorded: true, say: "Thank you. We've recorded it as reported by you. Our team will check it before it counts as paid.", note: "A photo of the receipt or transfer is collected by our team." };
-  }
-
-  private saveLettingRequest(input: Record<string, unknown>, draft: Record<string, string>) {
-    const rent = typeof input.asking_rent_naira === "number" && Number.isFinite(input.asking_rent_naira) && input.asking_rent_naira > 0 ? Math.round(input.asking_rent_naira) : null;
-    if (!rent) return { error: "The asking rent is missing or invalid" };
-    draft.asking_rent = String(rent);
-    if (typeof input.notes === "string" && input.notes.trim()) draft.letting_notes = input.notes.trim().slice(0, 500);
-    return { saved: true };
   }
 
   /** Property management is bespoke: the team prepares its scope, fees and Mandate. Nothing is accepted in chat. */

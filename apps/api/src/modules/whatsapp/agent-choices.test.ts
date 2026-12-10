@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { REALTY_MANDATE, REALTY_MANDATE_LETTING, TERMS_OF_USE, fillLegal, legalPlainText } from "@kiataker/contracts";
-import { CHOICE_QUESTIONS, type ChoiceOption, bedroomsFor, choiceReplyId, lcdaOptions, lgaOptions, matchTypedOption, parseChoiceReplyId, unitUseFor, useFromBuilding } from "./agent-choices.js";
+import { CHOICE_QUESTIONS, type ChoiceOption, bedroomsFor, choiceReplyId, lcdaOptions, lgaOptions, matchTypedOption, parseChoiceReplyId, unitUseFor, useFromBuilding, usesFor } from "./agent-choices.js";
 import { AGENT_SYSTEM_PROMPT, onboardingGaps } from "./agent.prompt.js";
 import { propertyCategory } from "../admin/property-category.js";
 
@@ -52,6 +52,12 @@ describe("fixed-choice questions (Kiana brief)", () => {
     const route = CHOICE_QUESTIONS.tenancy_route.options.map((o) => o.label);
     expect(route).toEqual(["Already living there", "Agreed, not moved in", "Get a tenant"]);
     expect(route.join(" ")).not.toMatch(/moving in|yet to move/i);
+  });
+
+  it("offers only the permitted uses that fit the unit (KO-GT-03)", () => {
+    expect(usesFor({ use: "home", unitType: "UT-05", buildingType: "BLD-01" })).toEqual(["RESIDENTIAL", "RESIDENTIAL_OFFICE"]);
+    expect(usesFor({ use: "business", unitType: "UT-20", buildingType: "BLD-07" })).toEqual(["SHOP"]);
+    expect(usesFor({ use: "home", unitType: "UT-05", buildingType: "BLD-06" })).toHaveLength(5);
   });
 
   it("files units under the admin's kinds", () => {
