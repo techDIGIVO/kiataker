@@ -165,6 +165,10 @@ export const CHOICE_QUESTIONS = {
       ["decide_later", "Decide later", "Choose before any document is prepared"],
     ]),
   },
+  // KO-TN-23, KO-FW-113: the overdue rent decision.
+  overdue_rent: { prompt: "What would you like to do?", options: opts([["confirm_payment", "Confirm payment"], ["issue_notice", "Issue a notice"], ["more_time", "Give more time"]]) },
+  // KO-FW-62: before the landlord confirms a notice.
+  notice_confirm: { prompt: "Shall we prepare it?", options: opts([["confirm", "Confirm"], ["not_now", "Not now"]]) },
   // TEN-22, KO-TN-22: the landlord's first decision after recording a tenant already living there.
   rent_position: { prompt: "Has the tenant paid rent for the current period?", options: opts([["PAID", "Paid in full"], ["PART", "Part paid"], ["UNPAID", "Not paid"]]) },
   // Letting (interim, until the full Letting Instructions are built).
@@ -183,6 +187,7 @@ export const CHOICE_KEYS = [...(Object.keys(CHOICE_QUESTIONS) as FixedChoiceKey[
 export const PROPERTY_KEYS = ["participant_basis", "family_acting_with", "acting_role", "lga", "lcda", "estate_association", "cda_within", "property"];
 /** Answers that belong to the unit being added while recording a tenancy. */
 export const UNIT_KEYS = ["which_unit", "same_building", "building_type", "unit_use", "unit_type_home", "unit_type_business", "facilities", "unit"];
+export const DECISION_KEYS = ["rent_position", "overdue_rent", "notice_confirm"];
 export const TENANCY_KEYS = [
   ...UNIT_KEYS, "tenancy_route", "tenant_count", "tenant_number", "whatsapp_consent", "tenancy_length", "renewed", "route_switch", "rent_period",
   "service_charge", "other_charges", "service_charge_frequency", "agreement_copy", "notice_period", "guarantor", "agreement_route", "tenancy",
