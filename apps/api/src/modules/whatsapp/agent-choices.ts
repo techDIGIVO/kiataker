@@ -135,7 +135,7 @@ export const CHOICE_QUESTIONS = {
   // KO-TN-10: asked only when the typed rent leaves the period missing or unclear.
   rent_period: {
     prompt: "How often is the rent paid?",
-    options: opts([["annual", "Yearly"], ["biannual", "Every 6 months"], ["quarterly", "Quarterly"], ["monthly", "Monthly"]]),
+    options: opts([["annual", "Yearly"], ["biannual", "Every 6 months"], ["quarterly", "Quarterly"], ["monthly", "Monthly"], ["weekly", "Weekly"]]),
   },
   // KO-TN-10, KO-FW-126: tenant already living there. The message leads with the rent as read.
   service_charge: { prompt: "Does your tenant pay a service charge?", options: opts([["yes", "Yes"], ["no", "No"], ["change_rent", "Change rent"]]) },

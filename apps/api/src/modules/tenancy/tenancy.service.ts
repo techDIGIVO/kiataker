@@ -18,11 +18,12 @@ import { OutboundService, type Delivery } from "../../common/messaging/outbound.
 
 /** How the tenant was asked to confirm: through a provider, test mode only, or not at all. */
 export type TenantDelivery = Delivery | { status: "no_contact"; channel: null };
-export type NotifyResult = TenancyDto & { secureTaskToken?: string; delivery: TenantDelivery };
+/** `delivery` is the first tenant's (kept for older callers); `deliveries` has one per tenant. */
+export type NotifyResult = TenancyDto & { secureTaskToken?: string; delivery: TenantDelivery; deliveries: { tenant: string; delivery: TenantDelivery }[] };
 
 /** Meta template for the tenant's confirmation request. Its body must match `tenantConfirmText`. */
 export const TENANT_CONFIRM_TEMPLATE = "tenancy_confirm_request";
-const PER: Record<string, string> = { annual: "a year", monthly: "a month", quarterly: "a quarter", biannual: "every six months" };
+const PER: Record<string, string> = { annual: "a year", monthly: "a month", quarterly: "a quarter", biannual: "every six months", weekly: "a week" };
 
 /** The tenant's message. Template body: Hello {{1}}, your landlord has recorded your tenancy on
  *  Kiataker (rent ₦{{2}} {{3}}). Please check the details and confirm, or tell us what is wrong:
@@ -233,45 +234,49 @@ export class TenancyService {
 
     const dto = await this.transition(tenancyId, "NOTIFY", participantId, "tenancy.notified");
 
-    // Secure task for the tenant to confirm (7-day expiry, SEC-01..SEC-06).
-    const token = randomBytes(24).toString("hex");
-    const profile = t.participants[0]?.tenantProfile;
-    const contacts = (profile?.contactPoints ?? {}) as {
-      whatsapp?: string | null;
-      email?: string | null;
-    };
-    const destination = contacts.whatsapp ?? contacts.email ?? tenancyId;
-    await this.prisma.secureTask.create({
-      data: {
-        purpose: "TENANT_CONFIRM",
-        recipientRole: "TENANT",
-        destinationHash: this.crypto.valueHash(destination),
-        subjectRef: `tenancy:${tenancyId}`,
-        tokenHash: this.crypto.valueHash(token),
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-      },
-    });
-
-    // Ask the tenant directly. The link goes only to the tenant's own contact, never through the
-    // landlord, because the tenant's confirmation is evidence in its own right (BP-04, BP-19).
     const term = t.terms[0];
     const rentNaira = term ? (Number(term.rentKobo) / 100).toLocaleString("en-NG") : "0";
     const per = PER[term?.frequency ?? "annual"] ?? "a year";
-    const name = profile?.name ?? "there";
-    const link = `${env.WEB_BASE_URL}/t/${token}`;
-    const text = tenantConfirmText(name, rentNaira, per, link);
-    let delivery: TenantDelivery;
-    if (contacts.whatsapp) {
-      delivery = await this.outbound.whatsapp(contacts.whatsapp, text, { name: TENANT_CONFIRM_TEMPLATE, params: [name, rentNaira, per, link] });
-    } else if (contacts.email) {
-      delivery = await this.outbound.email(contacts.email, "Please confirm your tenancy details", text);
-    } else {
-      delivery = { status: "no_contact", channel: null };
-    }
 
-    // In test mode nothing reaches the tenant, so on a dev stack the link is handed back for testing.
+    // Each tenant gets their own secure task (7-day expiry, SEC-01..SEC-06) and their own message,
+    // so each confirms for themselves; several tenants sharing one rent are each asked (TEN-19).
+    // The link goes only to the tenant's own contact, never through the landlord, because the
+    // tenant's confirmation is evidence in its own right (BP-04, BP-19).
+    const deliveries: { tenant: string; delivery: TenantDelivery }[] = [];
+    let firstToken: string | undefined;
+    for (const p of t.participants) {
+      const profile = p.tenantProfile;
+      const contacts = (profile?.contactPoints ?? {}) as { whatsapp?: string | null; email?: string | null };
+      const token = randomBytes(24).toString("hex");
+      firstToken ??= token;
+      await this.prisma.secureTask.create({
+        data: {
+          purpose: "TENANT_CONFIRM",
+          recipientRole: "TENANT",
+          destinationHash: this.crypto.valueHash(contacts.whatsapp ?? contacts.email ?? `${tenancyId}:${profile.id}`),
+          subjectRef: `tenancy:${tenancyId}`,
+          tokenHash: this.crypto.valueHash(token),
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        },
+      });
+      const name = profile?.name ?? "there";
+      const link = `${env.WEB_BASE_URL}/t/${token}`;
+      const text = tenantConfirmText(name, rentNaira, per, link);
+      let delivery: TenantDelivery;
+      if (contacts.whatsapp) {
+        delivery = await this.outbound.whatsapp(contacts.whatsapp, text, { name: TENANT_CONFIRM_TEMPLATE, params: [name, rentNaira, per, link] });
+      } else if (contacts.email) {
+        delivery = await this.outbound.email(contacts.email, "Please confirm your tenancy details", text);
+      } else {
+        delivery = { status: "no_contact", channel: null };
+      }
+      deliveries.push({ tenant: name, delivery });
+    }
+    const delivery: TenantDelivery = deliveries[0]?.delivery ?? { status: "no_contact", channel: null };
+
+    // In test mode nothing reaches the tenant, so on a dev stack the first link is handed back for testing.
     const exposeToken = delivery.status !== "sent" && env.DEV_TOOLS;
-    return { ...dto, delivery, ...(exposeToken ? { secureTaskToken: token } : {}) };
+    return { ...dto, delivery, deliveries, ...(exposeToken && firstToken ? { secureTaskToken: firstToken } : {}) };
   }
 
   /**

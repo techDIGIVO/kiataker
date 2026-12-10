@@ -29,7 +29,7 @@ export const RecordExistingTenancySchema = z
     route: z.enum(["EXISTING", "ORIGINATION"]).optional(),
     terms: z.object({
       rentKobo: KoboSchema,
-      frequency: z.enum(["monthly", "quarterly", "biannual", "annual"]),
+      frequency: z.enum(["weekly", "monthly", "quarterly", "biannual", "annual"]),
       cautionFeeKobo: KoboSchema.optional(),
       serviceChargeKobo: KoboSchema.optional(),
       noticePeriod: z.string().optional(),
