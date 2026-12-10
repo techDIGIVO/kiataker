@@ -606,7 +606,24 @@ export class AgentService {
     return [{ type: "buttons", text: body, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
   }
 
+  /**
+   * One model call, retried when Anthropic is rate limiting or overloaded (429, 529, 5xx), so a
+   * burst of people at an event waits a few seconds instead of getting an apology.
+   */
   private async callClaude(cfg: { key: string; model: string }, context: string, messages: ApiMessage[]) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.callClaudeOnce(cfg, context, messages);
+      } catch (e) {
+        const retryAfter = (e as { retryAfter?: number }).retryAfter;
+        if (retryAfter === undefined || attempt >= 4) throw e;
+        this.logger.warn(`Claude busy (attempt ${attempt}), retrying in ${retryAfter}s`);
+        await new Promise((r) => setTimeout(r, retryAfter * 1000));
+      }
+    }
+  }
+
+  private async callClaudeOnce(cfg: { key: string; model: string }, context: string, messages: ApiMessage[]) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 60_000);
     try {
@@ -627,7 +644,12 @@ export class AgentService {
       });
       if (!res.ok) {
         const detail = await res.text().catch(() => "");
-        throw new Error(`anthropic responded ${res.status} ${detail.slice(0, 200)}`);
+        const error = new Error(`anthropic responded ${res.status} ${detail.slice(0, 200)}`);
+        if (res.status === 429 || res.status >= 500) {
+          const header = Number(res.headers.get("retry-after"));
+          Object.assign(error, { retryAfter: Math.min(Number.isFinite(header) && header > 0 ? header : 2, 15) });
+        }
+        throw error;
       }
       return (await res.json()) as { content: unknown[]; stop_reason: string };
     } finally {

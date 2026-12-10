@@ -11,7 +11,9 @@ const SESSION_ID = /^[a-f0-9]{32}$/;
 const LINK_CODE = /^[A-Z0-9]{6}$/;
 const MAX_TEXT = 1000;
 // The onboarding script is mostly taps, so a quick landlord sends more messages than a typist.
-const PER_IP_PER_MINUTE = 30;
+const PER_SESSION_PER_MINUTE = 30;
+// A whole venue on one WiFi, or a mobile network's shared address, is one IP: keep this high.
+const PER_IP_PER_MINUTE = 1200;
 
 /**
  * The chat on the website (kiataker.ng). Same conversation engine and agent as WhatsApp, but the
@@ -32,8 +34,9 @@ export class WebChatController {
 
   @Post("message")
   async message(@Req() req: Request, @Body() body: { sessionId?: string; text?: string; replyId?: string; via?: string }) {
-    this.limit(req.ip ?? "unknown");
     const sessionId = this.sessionId(body?.sessionId);
+    this.limit(`ip:${req.ip ?? "unknown"}`, PER_IP_PER_MINUTE);
+    this.limit(`session:${sessionId}`, PER_SESSION_PER_MINUTE);
     const text = typeof body?.text === "string" ? body.text.trim().slice(0, MAX_TEXT) : undefined;
     const replyId = typeof body?.replyId === "string" ? body.replyId.slice(0, 200) : undefined;
     if (!text && !replyId) throw new Conflict("A message needs some text");
@@ -66,15 +69,15 @@ export class WebChatController {
     return id;
   }
 
-  /** Per-IP fixed window on top of the global limiter: each message can cost an LLM call. */
-  private limit(ip: string) {
+  /** Fixed one-minute windows per session and per IP (instead of the global limiter): each message can cost an LLM call. */
+  private limit(key: string, max: number) {
     const now = Date.now();
-    const hit = this.hits.get(ip);
+    const hit = this.hits.get(key);
     if (!hit || hit.resetAt < now) {
-      this.hits.set(ip, { count: 1, resetAt: now + 60_000 });
+      this.hits.set(key, { count: 1, resetAt: now + 60_000 });
       if (this.hits.size > 10_000) for (const [k, v] of this.hits) if (v.resetAt < now) this.hits.delete(k);
       return;
     }
-    if (++hit.count > PER_IP_PER_MINUTE) throw new HttpException({ code: "RATE_LIMITED", message: "You're sending messages quickly. Please wait a moment." }, 429);
+    if (++hit.count > max) throw new HttpException({ code: "RATE_LIMITED", message: "You're sending messages quickly. Please wait a moment." }, 429);
   }
 }
