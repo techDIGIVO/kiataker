@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { WhatsAppSim } from "./whatsapp-sim";
-import { rememberVia } from "@/lib/chat";
+import { CHAT_PANEL_EVENT, rememberVia } from "@/lib/chat";
 
 // Links to the business WhatsApp number (header, CMS buttons) and "#chat" open the website chat.
 const CHAT_LINK = /(wa\.me\/2349065009370|api\.whatsapp\.com\/send\?phone=2349065009370)|^#chat$/;
@@ -45,6 +45,18 @@ export function ChatLauncher() {
     window.addEventListener("hashchange", fromHash);
     return () => window.removeEventListener("hashchange", fromHash);
   }, [enabled]);
+
+  // The inline chat on the page stops drawing the conversation while the panel is open (KO-RUL-26),
+  // and any page element can ask for the panel ("Back to chat").
+  useEffect(() => {
+    document.body.classList.toggle("chat-open", open);
+    window.dispatchEvent(new CustomEvent(CHAT_PANEL_EVENT, { detail: open ? "opened" : "closed" }));
+  }, [open]);
+  useEffect(() => {
+    const onAsk = (e: Event) => (e as CustomEvent<string>).detail === "open" && setOpen(true);
+    window.addEventListener(CHAT_PANEL_EVENT, onAsk);
+    return () => window.removeEventListener(CHAT_PANEL_EVENT, onAsk);
+  }, []);
 
   useEffect(() => {
     if (!open) return;

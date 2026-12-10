@@ -50,11 +50,40 @@ export class RentService {
     }
     for (const periodStart of [start, addMonths(start, months)]) {
       const periodEnd = addMonths(periodStart, months);
+      // Until the landlord says whether the current period is paid, it is neither due nor overdue (TEN-22).
+      const status = t.rentPosition === "PENDING" && periodStart <= now ? "UNCONFIRMED" : "DUE";
       await this.prisma.rentCharge.upsert({
         where: { tenancyId_periodStart: { tenancyId, periodStart } },
         update: {},
-        create: { tenancyId, periodStart, periodEnd, dueDate: periodStart, amountKobo: term.rentKobo, status: "DUE" },
+        create: { tenancyId, periodStart, periodEnd, dueDate: periodStart, amountKobo: term.rentKobo, status },
       });
+    }
+  }
+
+  /** The current period whose rent the landlord has not confirmed yet, if any. */
+  async unconfirmedPeriod(tenancyId: string): Promise<{ periodStart: Date; periodEnd: Date; amountKobo: bigint } | null> {
+    await this.generateCharges(tenancyId);
+    const c = await this.prisma.rentCharge.findFirst({ where: { tenancyId, status: "UNCONFIRMED" }, orderBy: { periodStart: "desc" } });
+    return c ? { periodStart: c.periodStart, periodEnd: c.periodEnd, amountKobo: c.amountKobo } : null;
+  }
+
+  /**
+   * The landlord's answer to "Has [tenant] paid rent for [period]?" (TEN-22). Paid in full records
+   * the payment as reported by the landlord; Part paid keeps only the amount the landlord says is
+   * outstanding; Not paid leaves the full rent owed. Only then can the period become overdue.
+   */
+  async confirmRentPosition(participantId: string, tenancyId: string, position: "PAID" | "PART" | "UNPAID", outstandingKobo?: bigint) {
+    await this.assertOwnership(participantId, tenancyId);
+    const charge = await this.prisma.rentCharge.findFirst({ where: { tenancyId, status: "UNCONFIRMED" }, orderBy: { periodStart: "desc" } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.tenancy.update({ where: { id: tenancyId }, data: { rentPosition: position } });
+      if (!charge) return;
+      const owed = position === "PART" && outstandingKobo !== undefined && outstandingKobo < charge.amountKobo ? outstandingKobo : charge.amountKobo;
+      await tx.rentCharge.update({ where: { id: charge.id }, data: { status: "DUE", amountKobo: owed } });
+      await this.audit.record(tx, { actor: participantId, action: "rent.position_confirmed", objectRef: `tenancy:${tenancyId}`, after: { position, outstandingKobo: owed.toString() } });
+    });
+    if (position === "PAID" && charge) {
+      await this.settlePayment(participantId, { tenancyId, amountKobo: charge.amountKobo.toString(), reference: "Reported paid by the landlord after recording the tenancy" });
     }
   }
 
@@ -93,10 +122,10 @@ export class RentService {
     await this.generateCharges(tenancyId);
     await this.markOverdue(tenancyId);
     const charges = await this.prisma.rentCharge.findMany({ where: { tenancyId }, orderBy: { periodStart: "asc" } });
-    const unpaid = charges.filter((c) => c.status !== "PAID");
+    const unpaid = charges.filter((c) => c.status !== "PAID" && c.status !== "UNCONFIRMED");
     const overdue = charges.filter((c) => c.status === "OVERDUE");
     const balanceKobo = unpaid.filter((c) => c.dueDate <= new Date()).reduce((s, c) => s + c.amountKobo, 0n);
-    const nextDue = charges.find((c) => c.status !== "PAID");
+    const nextDue = charges.find((c) => c.status !== "PAID" && c.status !== "UNCONFIRMED");
     return {
       overdueCount: overdue.length,
       paidCount: charges.filter((c) => c.status === "PAID").length,

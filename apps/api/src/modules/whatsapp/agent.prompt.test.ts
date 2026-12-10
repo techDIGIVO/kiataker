@@ -45,25 +45,40 @@ describe("lagosNow", () => {
 describe("onboarding context", () => {
   const newVisitor: AgentRecords = { channel: "web" };
 
-  it("starts a new visitor at the script's first hello", () => {
-    const gaps = onboardingGaps(newVisitor);
-    expect(gaps[0]).toMatch(/P1\.01 first hello/);
+  it("starts a new visitor at the first hello", () => {
+    expect(onboardingGaps(newVisitor)[0]).toMatch(/KO-FW-01/);
     expect(buildAgentContext(newVisitor, new Date())).toContain("New visitor");
   });
 
-  it("never asks a WhatsApp landlord for their number and asks for the tenancy on an occupied property", () => {
+  it("never asks a WhatsApp landlord for their number, and offers a tenancy for an address with no unit", () => {
     const r: AgentRecords = {
       channel: "whatsapp",
       phone: "+2348031234567",
       landlord: {
         displayName: "Ada Obi",
-        profile: { fullName: "Ada Obi", email: "ada@example.com", livesOutsideNigeria: false },
-        properties: [{ reference: "KIA-LAG-000001", address: "5 Allen Avenue, Ikeja", type: "3-bedroom flat", use: "RESIDENTIAL", occupancy: "Occupied", building: null, tenancies: [] }],
+        profile: { fullName: "Ada Obi", email: "ada@example.com" },
+        addresses: [{ reference: "KT-BLD-ABC123", address: "5 Allen Avenue, Ikeja", basis: "Individual Landlord", buildings: [], units: 0 }],
+        properties: [],
       },
     };
     const gaps = onboardingGaps(r);
     expect(gaps.some((g) => /phone number/.test(g))).toBe(false);
-    expect(gaps.some((g) => g.includes("Record a tenancy for 5 Allen Avenue, Ikeja"))).toBe(true);
+    expect(gaps.some((g) => g.includes("Record a tenancy at 5 Allen Avenue, Ikeja (no unit yet)"))).toBe(true);
     expect(buildAgentContext(r, new Date())).toContain("do not ask for it");
+  });
+
+  it("puts an open decision before anything else", () => {
+    const r: AgentRecords = {
+      channel: "web",
+      landlord: { displayName: "Ada", profile: { fullName: "Ada Obi" }, decisions: ["Rent position for Chinedu at Flat 1: ask_choice rent_position"], addresses: [], properties: [] },
+    };
+    expect(onboardingGaps(r)[0]).toMatch(/^open decision/);
+  });
+
+  it("in event mode adds only the CDA question and never mentions the event", () => {
+    const ctx = buildAgentContext({ channel: "web", event: { cda: "Ijaiye Ojokoro CDA" } }, new Date());
+    expect(ctx).toContain("Is the property within Ijaiye Ojokoro CDA?");
+    expect(ctx).toContain("Never mention the event");
+    expect(ctx).not.toMatch(/welcome them to the meeting/i);
   });
 });

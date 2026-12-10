@@ -41,8 +41,8 @@ export const DEFAULT_HOME: PageContent = {
         tabs: [
           {
             label: "Record", bubble: "ivory", icon: "record", title: "Record your property",
-            body: "Set up a property and its tenancy as you state them, in a few short steps.",
-            points: ["Guided, three-tap setup", "Residential, commercial or mixed use", "Management starts at once"],
+            body: "Add your property, then record each tenancy. We notify your tenant to confirm the terms on record.",
+            points: ["Guided one question at a time, with taps for fixed choices", "Homes, shops, offices, warehouses and houses with shops", "Each tenancy is managed once its Realty Mandate is accepted"],
             buttonLabel: "Add a property", buttonHref: WA, image: img("1600585154340-be6161a56a0c"), chip: "Property File created",
           },
           {
@@ -72,8 +72,8 @@ export const DEFAULT_HOME: PageContent = {
       style: { background: "mint", bubble: true },
       props: {
         heading: "Experience the technology",
-        subhead: "Talk to Kiataker right here, no download needed. Ask in plain words, tap the menu, and watch it work.",
-        points: ["Understands plain language", "Guided, human conversation", "The real engine behind the chat"],
+        subhead: "Talk to Kiataker right here, no download needed. Ask in plain words, and tap to answer.",
+        points: ["Understands plain language", "A guided conversation with Kiataker's assistant", "One question at a time"],
       },
     },
     {
@@ -87,8 +87,8 @@ export const DEFAULT_HOME: PageContent = {
         image: img("1600607687920-4e2a09cf159d"),
         items: [
           { n: "01", title: "Say hello on WhatsApp", body: "Create your account in one chat." },
-          { n: "02", title: "Add a property", body: "Record it. Management starts at once." },
-          { n: "03", title: "We handle the rest", body: "Rent, renewals, notices, evidence." },
+          { n: "02", title: "Add a property", body: "Record it. It's on record once you accept the Terms of Use." },
+          { n: "03", title: "Record each tenancy", body: "Each tenancy is managed once you accept its Realty Mandate." },
         ],
       },
     },

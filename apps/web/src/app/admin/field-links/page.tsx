@@ -16,7 +16,7 @@ interface Link {
   createdAt: string;
   landlords: number;
 }
-interface EventBrief { active: boolean; title: string; lga: string }
+interface EventBrief { active: boolean; title: string; lga: string; cda?: string }
 interface CdaContact {
   landlordId: string;
   name: string;
@@ -35,17 +35,18 @@ interface Board {
   cdaContacts: CdaContact[];
 }
 
-const DEFAULT_EVENT = "the Kiataker meeting with the Community Development Council of the Ifako-Ijaiye LCDA";
+const DEFAULT_EVENT = "CDC meeting, Ifako-Ijaiye LCDA";
 
 /** Today's event: while it is on, Kiana welcomes everyone who chats to it and asks about their CDA. */
 function EventCard({ current, onSaved }: { current: EventBrief; onSaved: () => void }) {
   const [title, setTitle] = useState(current.title || DEFAULT_EVENT);
   const [lga, setLga] = useState(current.lga || "Ifako-Ijaiye");
+  const [cda, setCda] = useState(current.cda ?? "");
   const [note, setNote] = useState("");
   const save = async (active: boolean) => {
     setNote("");
     try {
-      await apiSend("PUT", "/internal/acquisition/event", { active, title, lga });
+      await apiSend("PUT", "/internal/acquisition/event", { active, title, lga, cda });
       setNote(active ? "Event mode is on." : "Event mode is off.");
       onSaved();
     } catch (e) {
@@ -56,14 +57,17 @@ function EventCard({ current, onSaved }: { current: EventBrief; onSaved: () => v
   return (
     <Section
       title={current.active ? "Event mode: ON" : "Event mode"}
-      subtitle="While it is on, everyone who starts a chat is welcomed to this meeting, and Kiana finds out whether they belong to a CDA, which one, their role, and whether they would like our team to visit. Everyone who chats is recorded as met here. Turn it off after the event."
+      subtitle="While it is on, adding a property asks one more question: whether the property is within the CDA named below, or, with no CDA named, whether it is in an estate or street association. Kiana never mentions the event. Everyone who chats while it is on is recorded internally as met here. Turn it off after the event."
     >
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, padding: 16, alignItems: "end" }}>
-        <label style={{ display: "grid", gap: 4, fontSize: 13, gridColumn: "1 / -1" }}>The meeting, as Kiana names it
+        <label style={{ display: "grid", gap: 4, fontSize: 13, gridColumn: "1 / -1" }}>The event (internal name, never shown to landlords)
           <input value={title} onChange={(e) => setTitle(e.target.value)} style={field} />
         </label>
         <label style={{ display: "grid", gap: 4, fontSize: 13 }}>LG or LCDA
           <input list="lagos-places" value={lga} onChange={(e) => setLga(e.target.value)} style={field} />
+        </label>
+        <label style={{ display: "grid", gap: 4, fontSize: 13 }}>CDA name (optional)
+          <input value={cda} onChange={(e) => setCda(e.target.value)} placeholder="e.g. Ijaiye Ojokoro CDA" style={field} />
         </label>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <button className="btn" style={{ height: 40, fontSize: 14 }} onClick={() => save(true)} disabled={!title.trim() || !lga.trim()}>{current.active ? "Update" : "Turn on"}</button>

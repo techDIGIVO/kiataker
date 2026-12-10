@@ -299,6 +299,8 @@ model TermsAcceptance {
   ip            String?
   device        String?
   acceptedAt    DateTime @default(now())
+  /// The Acceptance Record generated at the moment of acceptance: landlord, date in words, Lagos time, channel, version, address (and unit and tenants for a Mandate).
+  record        Json?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -415,6 +417,8 @@ model Property {
   operatingState    String?
   qcStatus          QcStatus      @default(NOT_STARTED)
   publicSearchOptIn Boolean       @default(false)
+  /// A unit's particulars as the landlord stated them: building type, unit type code, bedrooms, kitchen and toilet.
+  details           Json?
   managedAt         DateTime?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
@@ -445,6 +449,14 @@ model Building {
   landlordId String
   addressRaw String
   use        String     @default("UNKNOWN") // RESIDENTIAL | COMMERCIAL | MIXED_USE | UNKNOWN
+  /// The address's Property File (Terms of Use accepted): the basis the landlord stated, the LGA and LCDA, and the named buildings at the address with their types.
+  basis             String?
+  authorityEvidence Json?
+  lga               String?
+  lcda              String?
+  details           Json?
+  structures        Json?
+  termsAcceptanceId String?
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
 
@@ -540,6 +552,8 @@ model Tenancy {
   commencementDate         DateTime?
   expiryDate               DateTime?
   acceptedCommencementSource String?
+  /// Rent for the current period, as the landlord confirms it after recording a tenant already living there: PENDING until answered, then PAID, PART or UNPAID (TEN-22).
+  rentPosition             String?
   createdAt                DateTime               @default(now())
   updatedAt                DateTime               @updatedAt
   createdBy                String?
@@ -1276,7 +1290,7 @@ model RentCharge {
   periodEnd   DateTime
   dueDate     DateTime
   amountKobo  BigInt
-  status      String    @default("DUE") // DUE | OVERDUE | PAID
+  status      String    @default("DUE") // DUE | OVERDUE | PAID | UNCONFIRMED (TEN-22)
   paidAt      DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt

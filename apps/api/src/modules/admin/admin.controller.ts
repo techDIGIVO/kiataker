@@ -76,7 +76,7 @@ export class AdminController {
   /** Field links: one per LG or LCDA and meeting, each with its own chat link and QR code. */
   /** Today's event: while it is on, Kiana welcomes people to it and asks about their CDA. */
   @Put("acquisition/event")
-  setEvent(@CurrentUser() user: RequestUser, @Body() body: { active?: boolean; title?: string; lga?: string }) {
+  setEvent(@CurrentUser() user: RequestUser, @Body() body: { active?: boolean; title?: string; lga?: string; cda?: string }) {
     return this.admin.setEvent(user.sub, body ?? {});
   }
 

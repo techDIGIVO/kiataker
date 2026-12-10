@@ -13,7 +13,7 @@ export const CHAT_SYNC_EVENT = "kt-chat-sync";
 export interface ChatButton { id: string; title: string }
 export interface ChatItem { id: string; title: string; description?: string }
 /** A document to accept, as the chat card shows it; the full text is loaded when the card is opened. */
-export interface ChatDoc { kind: "TERMS_OF_USE" | "MANDATE"; title: string; version: string; company: string; summary: string; acceptLine: string; privacy: string | null }
+export interface ChatDoc { kind: "TERMS_OF_USE" | "MANDATE"; title: string; version: string; company: string; summary: string; acceptLine: string; privacy: string | null; link?: string }
 export interface ChatDocText { title: string; version: string; company: string; preamble: string; sections: { heading: string; body: string }[] }
 
 export async function loadDocument(kind: ChatDoc["kind"]): Promise<ChatDocText> {
@@ -29,6 +29,35 @@ export type ChatOut =
   | { type: "document"; text: string; doc: ChatDoc; buttons: ChatButton[] };
 
 const VIA_KEY = "kt_chat_via";
+
+/** The floating chat panel says "opened" or "closed"; anything on the page can ask it to "open". */
+export const CHAT_PANEL_EVENT = "kt:chat-panel";
+const OWNER_KEY = "kt_chat_owner";
+const TAB_ID = Math.random().toString(36).slice(2);
+
+/**
+ * One live conversation per browser (KO-RUL-26): the tab showing the chat keeps a heartbeat, and
+ * another tab shows "Your chat is open in another tab or window." until it takes over.
+ */
+export function chatOwner(): { mine: boolean; claim: () => void; beat: () => void } {
+  const read = (): { tab: string; at: number } | null => {
+    try {
+      return JSON.parse(localStorage.getItem(OWNER_KEY) ?? "null");
+    } catch {
+      return null;
+    }
+  };
+  const write = () => {
+    try {
+      localStorage.setItem(OWNER_KEY, JSON.stringify({ tab: TAB_ID, at: Date.now() }));
+    } catch {
+      /* storage blocked: every tab shows the chat */
+    }
+  };
+  const cur = read();
+  const mine = !cur || cur.tab === TAB_ID || Date.now() - cur.at > 8000;
+  return { mine, claim: write, beat: () => (read()?.tab === TAB_ID || !read() ? write() : undefined) };
+}
 
 /**
  * A field link (kiataker.ng/?via=CODE) tells us which LG or LCDA meeting a visitor came from.

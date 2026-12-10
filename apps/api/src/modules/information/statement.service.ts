@@ -37,6 +37,7 @@ export class StatementService {
     const now = new Date();
     for (const c of charges) {
       if (c.dueDate > now) continue; // a future period is not owed yet
+      if (c.status === "UNCONFIRMED") continue; // the landlord has not said whether it was paid (TEN-22)
       chargedBy.set(c.tenancyId, (chargedBy.get(c.tenancyId) ?? 0n) + c.amountKobo);
       if (c.status !== "PAID") outstandingBy.set(c.tenancyId, (outstandingBy.get(c.tenancyId) ?? 0n) + c.amountKobo);
     }

@@ -1,11 +1,11 @@
 /**
- * The fixed-choice questions the agent asks, with the options and wording of the onboarding script
- * (Kiana_WhatsApp_Onboarding_Script, steps noted per question). Every scoping question is a tap:
- * the landlord picks one of these options and cannot type an answer, so every record uses the
- * same values. The options live here, not in the model's reply, and the answer is recorded from
- * the option tapped.
+ * The fixed-choice questions the agent asks, with the options and wording of the Kiana brief
+ * (Kiana: WhatsApp Assistant Brief, 9 December 2026; objective noted per question). Every scoping
+ * question is a tap: the landlord picks one of these options and cannot type an answer, so every
+ * record uses the same values. The options live here, not in the model's reply, and the answer is
+ * recorded from the option tapped.
  */
-import { LAGOS_LCDAS, LAGOS_LGAS } from "@kiataker/contracts";
+import { LAGOS_LGAS } from "@kiataker/contracts";
 
 export interface ChoiceOption {
   id: string;
@@ -14,24 +14,25 @@ export interface ChoiceOption {
 }
 
 export interface ChoiceQuestion {
-  /** The script's question, used when the agent does not word it itself. */
+  /** The brief's question, used when the agent does not word it itself. */
   prompt: string;
   options: ChoiceOption[];
-  /** Where the answer is kept: the property or unit being added, the tenancy, the letting request, or the landlord's profile. */
-  scope: "property" | "unit" | "letting" | "tenancy" | "landlord";
 }
 
 const opts = (rows: ([string, string] | [string, string, string])[]): ChoiceOption[] =>
   rows.map(([id, label, description]) => ({ id, label, ...(description ? { description } : {}) }));
 const OTHER_FOLLOW_UP = "Something different. Our team will follow up.";
+const YES_NO_NOT_SURE = opts([["yes", "Yes"], ["no", "No"], ["not_sure", "Not sure"]]);
+
+export const OUTSIDE_LAGOS = "outside_lagos";
+export const ANOTHER_LGA = "another_lga";
 
 export const CHOICE_QUESTIONS = {
-  // P1.07: never a Participant Basis.
-  lives_outside_nigeria: { prompt: "Do you live outside Nigeria?", scope: "landlord", options: opts([["yes", "Yes"], ["no", "No"]]) },
-  // P2.02 Participant Basis, in the script's order. Ids are the PRD's PB codes.
+  // KO-SU-07: asked only when a step needs it (e.g. viewings while getting a tenant); never a basis.
+  lives_outside_nigeria: { prompt: "Do you live outside Nigeria?", options: opts([["yes", "Yes"], ["no", "No"]]) },
+  // KO-PR-03: the basis, in the brief's order. Ids are the PRD's PB codes.
   participant_basis: {
     prompt: "On what basis are you adding this property?",
-    scope: "property",
     options: opts([
       ["PB_01_INDIVIDUAL_RESIDENTIAL", "Individual Landlord", "You are the landlord."],
       ["PB_11_CO_OWNED_JOINT", "Multiple Landlords", "Two or more people are each a landlord of this property."],
@@ -44,156 +45,207 @@ export const CHOICE_QUESTIONS = {
       ["PB_10_RELIGIOUS_CHARITABLE_INSTITUTIONAL", "Religious or charitable", "Religious, charitable, institutional: you act for the organisation."],
     ]),
   },
-  // P2.06
+  // KO-PR-03, Family Landlord
   family_acting_with: {
-    prompt: "Who in the family are you acting with or for?",
-    scope: "property",
+    prompt: "Who in the family do you act with or for?",
     options: opts([
-      ["WHOLE_FAMILY", "The whole family", "All the family members together"],
-      ["PARENTS", "Parents", "Your parents"],
-      ["SIBLINGS", "Brothers and sisters", "Your siblings"],
-      ["CHILDREN", "Children", "Your children"],
-      ["SPOUSE", "Spouse", "Your spouse"],
-      ["OTHER_RELATIVES", "Other relatives", "Aunts, uncles, cousins or others"],
-      ["SEVERAL", "Several of these", "More than one group in the family"],
+      ["WHOLE_FAMILY", "The whole family"],
+      ["PARENTS", "Parents"],
+      ["SIBLINGS", "Brothers and sisters"],
+      ["CHILDREN", "Children"],
+      ["SPOUSE", "Spouse"],
+      ["OTHER_RELATIVES", "Other relatives"],
+      ["SEVERAL", "Several of these"],
     ]),
   },
-  // P2.11
+  // KO-PR-03, Corporate, Developer, Religious or charitable
   acting_role: {
     prompt: "What's your role there?",
-    scope: "property",
     options: opts([["DIRECTOR", "Director"], ["COMPANY_SECRETARY", "Company secretary"], ["TRUSTEE", "Trustee"], ["MANAGER", "Manager"], ["STAFF", "Staff member"], ["OTHER", "Other role"]]),
   },
-  // P2.14
-  basis_document: { prompt: "Do you have a document showing you can act for this property? It's optional.", scope: "property", options: opts([["have_one", "I have one"], ["later", "Later"]]) },
-  // P2.20 to P2.23
-  state: { prompt: "Which state is the property in?", scope: "property", options: opts([["lagos", "Lagos"], ["other", "Another state"]]) },
-  lga: { prompt: "Which local government area (LGA) is it in?", scope: "property", options: LAGOS_LGAS.map((l) => ({ id: l, label: l })) },
-  // The LCDA options depend on the LGA chosen (see lcdaOptions); this list is every LCDA.
-  lcda: { prompt: "Which local council development area (LCDA) is it in?", scope: "property", options: LAGOS_LCDAS.map((l) => ({ id: l, label: l })) },
-  // P2.27
-  estate_association: { prompt: "Is the property in an estate with a residents' or estate association?", scope: "property", options: opts([["yes", "Yes"], ["no", "No"], ["not_sure", "Not sure"]]) },
-  // P2.30
-  property_type: {
-    prompt: "What type of property is it?",
-    scope: "property",
+  // KO-PR-06: the Lagos LGAs, with Outside Lagos last. When the address shows the likely LGA,
+  // the question offers that LGA, Another LGA and Outside Lagos instead (see lgaOptions).
+  lga: {
+    prompt: "Which local government area (LGA) is the property in?",
+    options: [...LAGOS_LGAS.map((l) => ({ id: l, label: l })), { id: OUTSIDE_LAGOS, label: "Outside Lagos" }],
+  },
+  // KO-PR-06: the LCDA options come from the LGA chosen (see lcdaOptions).
+  lcda: { prompt: "Which local council development area (LCDA) is it in?", options: [] as ChoiceOption[] },
+  // KO-PR-07: event mode only.
+  estate_association: { prompt: "Is the property in an estate or on a street with a residents' or landlords' association?", options: YES_NO_NOT_SURE },
+  cda_within: { prompt: "Is the property within the CDA?", options: YES_NO_NOT_SURE },
+  // KO-TN-03: the building list, BLD codes. BLD-05 is not used.
+  building_type: {
+    prompt: "What kind of building is it?",
     options: opts([
-      ["flat", "Flat / Apartment"],
-      ["bungalow", "Bungalow"],
-      ["duplex", "Duplex"],
-      ["terrace", "Terrace"],
-      ["detached", "Detached House"],
-      ["room", "Room / Bedsit"],
-      ["shared_house", "Shared House"],
-      ["office", "Office"],
-      ["shop", "Shop"],
-      ["warehouse", "Warehouse"],
-      ["house_with_shops", "House with shops", "A property with rental apartments and shops"],
-      ["short_let", "Short-Let"],
-      ["other", "Other", OTHER_FOLLOW_UP],
+      ["BLD-01", "Block of flats"],
+      ["BLD-02", "Bungalow"],
+      ["BLD-03", "Duplex", "Detached, semi-detached or terrace"],
+      ["BLD-04", "Face-me-I-face-you", "Rooms along a shared corridor"],
+      ["BLD-06", "House with shops", "Homes and shops in the same building"],
+      ["BLD-07", "Shopping plaza"],
+      ["BLD-08", "Office building"],
+      ["BLD-09", "Warehouse"],
+      ["BLD-99", "Other", OTHER_FOLLOW_UP],
     ]),
   },
-  // P2.40, P2.41
-  units_layout: { prompt: "Is it one unit, or several units let separately?", scope: "property", options: opts([["one", "One unit"], ["several", "Several units"]]) },
-  unit_count: {
-    prompt: "How many units are let separately?",
-    scope: "property",
-    options: [...["2", "3", "4", "5", "6", "7", "8", "9"].map((n) => ({ id: n, label: n })), { id: "10_plus", label: "10 or more" }],
-  },
-  // P2.44 to P2.47, asked for each unit.
-  unit_use: { prompt: "Is this unit used as a home or for business?", scope: "unit", options: opts([["home", "Home"], ["business", "Business"]]) },
+  // KO-TN-03: a later unit at an address with buildings on record (options built per address).
+  same_building: { prompt: "Is it in the same building?", options: [] as ChoiceOption[] },
+  // KO-TN-04: only for House with shops and Other.
+  unit_use: { prompt: "Is this unit used as a home or for business?", options: opts([["home", "Home"], ["business", "Business"]]) },
+  // KO-TN-04: UT codes.
   unit_type_home: {
-    prompt: "What type of unit is it?",
-    scope: "unit",
-    options: opts([["flat", "Flat"], ["room", "Room"], ["house", "House", "A house let on its own, such as a duplex"], ["other", "Other", OTHER_FOLLOW_UP]]),
+    prompt: "What is being let?",
+    options: opts([
+      ["UT-01", "Self contain", "One room with its own kitchen and toilet"],
+      ["UT-02", "Room and parlour", "A bedroom and a sitting room"],
+      ["UT-03", "Single room", "One room, no sitting room"],
+      ["UT-04", "Mini flat", "One bedroom, sitting room, kitchen, toilet"],
+      ["UT-05", "2-bedroom flat"],
+      ["UT-06", "3-bedroom flat"],
+      ["UT-07", "4+ bedroom flat"],
+      ["UT-08", "Whole house", "The whole bungalow or duplex"],
+      ["UT-09", "Boys' quarters", "A BQ, behind or beside the main house"],
+      ["UT-10", "Short-let", "Furnished, let for short stays"],
+      ["UT-99", "Other", OTHER_FOLLOW_UP],
+    ]),
   },
   unit_type_business: {
-    prompt: "What type of unit is it?",
-    scope: "unit",
-    options: opts([["shop", "Shop"], ["office", "Office"], ["store", "Store"], ["other", "Other", OTHER_FOLLOW_UP]]),
+    prompt: "What is being let?",
+    options: opts([["UT-20", "Shop"], ["UT-21", "Office space"], ["UT-22", "Warehouse"], ["UT-99", "Other", OTHER_FOLLOW_UP]]),
   },
-  unit_occupancy: { prompt: "Is it occupied or vacant right now?", scope: "unit", options: opts([["occupied", "Occupied"], ["vacant", "Vacant"]]) },
-  // P3.03, P3.30, P3.37
-  tenancy_route: { prompt: "Is your tenant already living there, or moving in?", scope: "tenancy", options: opts([["existing", "Already living there"], ["moving_in", "Moving in"]]) },
-  rent_frequency: {
+  // KO-TN-05: Face-me-I-face-you only.
+  facilities: { prompt: "Are the kitchen and toilet private or shared?", options: opts([["BOTH_PRIVATE", "Both private"], ["BOTH_SHARED", "Both shared"], ["MIXED", "Mixed"]]) },
+  // KO-TN-06, KO-FW-100: the route. Get a tenant is left out where the unit cannot be let.
+  tenancy_route: {
+    prompt: "Is a tenant already living in the unit, or have you agreed to let it to someone who hasn't moved in yet? Still looking for a tenant? Tap Get a tenant.",
+    options: opts([["existing", "Already living there"], ["new", "Agreed, not moved in"], ["get_tenant", "Get a tenant"]]),
+  },
+  // KO-TN-06: one tenant or several sharing one rent, then how many.
+  tenant_count: { prompt: "Is the unit let to one tenant, or to several sharing one rent? People who each pay their own rent need separate tenancies.", options: opts([["one", "One tenant"], ["several", "Several sharing"]]) },
+  tenant_number: { prompt: "How many tenants share the rent?", options: [...["2", "3", "4", "5", "6"].map((n) => ({ id: n, label: n })), { id: "more", label: "More than 6" }] },
+  // KO-TN-07, KO-FW-54: asked after every valid tenant WhatsApp number.
+  whatsapp_consent: { prompt: "Has the tenant agreed to get tenancy messages from Kiataker on WhatsApp?", options: opts([["yes", "Yes, they agreed"], ["not_sure", "Not sure"]]) },
+  // KO-TN-08: the length, then the start date (typed).
+  tenancy_length: { prompt: "How long is the tenancy?", options: opts([["12", "1 year"], ["24", "2 years"], ["other", "Other"]]) },
+  // KO-TN-08: a worked-out end date that has passed (tenant already living there).
+  renewed: { prompt: "That end date has passed. Was the tenancy renewed after it?", options: opts([["renewed", "Renewed"], ["not_renewed", "Not renewed"], ["wrong_date", "Wrong date"]]) },
+  // KO-FW-101, KO-FW-102: a start date that does not fit the route.
+  route_switch: { prompt: "Shall I switch?", options: opts([["switch", "Switch"], ["keep", "Keep as is"]]) },
+  // KO-TN-10: asked only when the typed rent leaves the period missing or unclear.
+  rent_period: {
     prompt: "How often is the rent paid?",
-    scope: "tenancy",
     options: opts([["annual", "Yearly"], ["biannual", "Every 6 months"], ["quarterly", "Quarterly"], ["monthly", "Monthly"]]),
   },
+  // KO-TN-10, KO-FW-126: tenant already living there. The message leads with the rent as read.
+  service_charge: { prompt: "Does your tenant pay a service charge?", options: opts([["yes", "Yes"], ["no", "No"], ["change_rent", "Change rent"]]) },
+  // KO-TN-10, KO-FW-127: tenant agreed but not moved in yet.
+  other_charges: {
+    prompt: "Any other charges?",
+    options: opts([["none", "None"], ["caution", "Caution fee"], ["service", "Service charge"], ["both", "Both"], ["change_rent", "Change rent"]]),
+  },
+  service_charge_frequency: {
+    prompt: "How often is the service charge paid?",
+    options: opts([["monthly", "Monthly"], ["quarterly", "Quarterly"], ["biannual", "Every 6 months"], ["annual", "Yearly"], ["one_off", "One-off"]]),
+  },
+  // KO-TN-11: tenant already living there, straight after the charges.
+  agreement_copy: { prompt: "Do you have a copy of the tenancy agreement?", options: opts([["yes", "Yes"], ["no", "No agreement"]]) },
+  // KO-TN-10: the notice period (Standard period for a new tenancy without an uploaded agreement).
   notice_period: {
     prompt: "What notice period does the tenancy agreement give?",
-    scope: "tenancy",
-    options: opts([["1 week", "1 week"], ["2 weeks", "2 weeks"], ["1 month", "1 month"], ["3 months", "3 months"], ["6 months", "6 months"], ["not_stated", "Not stated", "We'll use the standard period for this kind of tenancy"]]),
+    options: opts([["1 week", "1 week"], ["2 weeks", "2 weeks"], ["1 month", "1 month"], ["3 months", "3 months"], ["6 months", "6 months"], ["not_stated", "Not stated"], ["standard", "Standard period"]]),
   },
-  // Letting (interim, until the full G1 Letting Instructions are built).
-  letting_availability: { prompt: "When will the unit be ready for a new tenant?", scope: "letting", options: opts([["now", "It is vacant now"], ["within_1m", "Within a month"], ["within_3m", "In 1 to 3 months"]]) },
-  tenant_preference: { prompt: "What kind of tenant would you prefer?", scope: "letting", options: opts([["family", "A family"], ["single", "A single person"], ["company", "A company"], ["any", "No preference"]]) },
-  // P6.01: asked once, at a random moment after a finished action.
-  heard_about: {
-    prompt: "How did you first hear about Kiataker?",
-    scope: "landlord",
+  // KO-TN-09: tenant agreed but not moved in yet.
+  guarantor: { prompt: "Do you want a guarantor?", options: opts([["yes", "Yes"], ["no", "No"]]) },
+  agreement_route: {
+    prompt: "Which tenancy agreement will you use?",
     options: opts([
-      ["CDC", "CDC meeting", "A Community Development Committee meeting"],
-      ["CDA", "CDA meeting", "A Community Development Association meeting"],
-      ["KIATAKER_EVENT", "Kiataker event", "An event run by Kiataker"],
-      ["ONLINE", "Online", "Social media, a search or a website"],
-      ["ANOTHER_LANDLORD", "Another landlord", "A landlord who uses Kiataker"],
-      ["FRIEND_OR_FAMILY", "Friend or family"],
-      ["OTHER", "Other"],
-      ["SKIP", "Skip", "I'd rather not say"],
+      ["upload", "Upload agreement", "One you already have. Our team collects it"],
+      ["standard_form", "Standard form", "Kiataker's free form, completed with your terms"],
+      ["decide_later", "Decide later", "Choose before any document is prepared"],
     ]),
   },
-  // P6.04
-  heard_about_area: {
-    prompt: "Which local government (LG or LCDA) was it in?",
-    scope: "landlord",
-    options: [...[...LAGOS_LGAS, ...LAGOS_LCDAS].sort((a, b) => a.localeCompare(b)).map((l) => ({ id: l, label: l })), { id: "not_sure", label: "Not sure" }],
-  },
+  // TEN-22, KO-TN-22: the landlord's first decision after recording a tenant already living there.
+  rent_position: { prompt: "Has the tenant paid rent for the current period?", options: opts([["PAID", "Paid in full"], ["PART", "Part paid"], ["UNPAID", "Not paid"]]) },
+  // Letting (interim, until the full Letting Instructions are built).
+  letting_availability: { prompt: "When will the unit be ready for a new tenant?", options: opts([["now", "It is vacant now"], ["within_1m", "Within a month"], ["within_3m", "In 1 to 3 months"]]) },
+  tenant_preference: { prompt: "What kind of tenant would you prefer?", options: opts([["family", "A family"], ["single", "A single person"], ["company", "A company"], ["any", "No preference"]]) },
 } satisfies Record<string, ChoiceQuestion>;
 
 export type FixedChoiceKey = keyof typeof CHOICE_QUESTIONS;
 /** Choices whose options come from the landlord's records or a document, not a fixed list. */
-export type SpecialChoiceKey = "terms" | "tenancy_mandate" | "letting_mandate" | "which_property";
+export type SpecialChoiceKey = "terms" | "tenancy_mandate" | "letting_mandate" | "which_property" | "which_unit";
 export type ChoiceKey = FixedChoiceKey | SpecialChoiceKey;
 
-export const CHOICE_KEYS = [...(Object.keys(CHOICE_QUESTIONS) as FixedChoiceKey[]), "terms", "tenancy_mandate", "letting_mandate", "which_property"] as const;
+export const CHOICE_KEYS = [...(Object.keys(CHOICE_QUESTIONS) as FixedChoiceKey[]), "terms", "tenancy_mandate", "letting_mandate", "which_property", "which_unit"] as const;
 
 /** Answers that belong to one property draft (cleared when it is created or a new one starts). */
-export const PROPERTY_KEYS = ["participant_basis", "family_acting_with", "acting_role", "basis_document", "state", "lga", "lcda", "estate_association", "property_type", "units_layout", "unit_count", "units", "property"];
-/** Answers that belong to the unit being described; save_unit moves them into the units list. */
-export const UNIT_KEYS = ["unit_use", "unit_type_home", "unit_type_business", "unit_occupancy"];
-export const TENANCY_KEYS = ["tenancy_route", "rent_frequency", "notice_period", "tenancy"];
+export const PROPERTY_KEYS = ["participant_basis", "family_acting_with", "acting_role", "lga", "lcda", "estate_association", "cda_within", "property"];
+/** Answers that belong to the unit being added while recording a tenancy. */
+export const UNIT_KEYS = ["which_unit", "same_building", "building_type", "unit_use", "unit_type_home", "unit_type_business", "facilities", "unit"];
+export const TENANCY_KEYS = [
+  ...UNIT_KEYS, "tenancy_route", "tenant_count", "tenant_number", "whatsapp_consent", "tenancy_length", "renewed", "route_switch", "rent_period",
+  "service_charge", "other_charges", "service_charge_frequency", "agreement_copy", "notice_period", "guarantor", "agreement_route", "tenancy",
+];
 export const LETTING_KEYS = ["which_property", "letting_availability", "tenant_preference", "asking_rent", "letting_notes"];
 
-/** Business premises: their units are business units. */
-export const COMMERCIAL_TYPES = new Set(["office", "shop", "warehouse"]);
+/** Home units: a building type that says the unit is a home (KO-TN-04). */
+const HOME_BUILDINGS = new Set(["BLD-01", "BLD-02", "BLD-03", "BLD-04"]);
+const BUSINESS_BUILDINGS = new Set(["BLD-07", "BLD-08", "BLD-09"]);
 
-/** The building use the property type and its units stand for (internal; landlords never see "mixed use"). */
-export function buildingUseFor(type: string, unitUses: string[]): "RESIDENTIAL" | "COMMERCIAL" | "MIXED_USE" {
-  if (type === "house_with_shops") return "MIXED_USE";
-  const home = unitUses.includes("home");
-  const business = unitUses.includes("business");
-  if (home && business) return "MIXED_USE";
-  if (business || (!home && COMMERCIAL_TYPES.has(type))) return "COMMERCIAL";
-  return "RESIDENTIAL";
+/** Whether a unit is a home or a business, from its building type; null when it must be asked. */
+export function useFromBuilding(buildingType: string | undefined): "home" | "business" | null {
+  if (!buildingType) return null;
+  if (HOME_BUILDINGS.has(buildingType)) return "home";
+  if (BUSINESS_BUILDINGS.has(buildingType)) return "business";
+  return null;
+}
+
+/** Bedrooms as the unit type states them (KO-TN-04): a number, 0 for one room, or null when asked or not applicable. */
+export function bedroomsFor(unitType: string | undefined): { bedrooms: number | null; ask: boolean } {
+  switch (unitType) {
+    case "UT-02":
+    case "UT-04":
+      return { bedrooms: 1, ask: false };
+    case "UT-05":
+      return { bedrooms: 2, ask: false };
+    case "UT-06":
+      return { bedrooms: 3, ask: false };
+    case "UT-01":
+    case "UT-03":
+      return { bedrooms: 0, ask: false };
+    case "UT-07":
+    case "UT-08":
+    case "UT-09":
+      return { bedrooms: null, ask: true };
+    default:
+      return { bedrooms: null, ask: false };
+  }
 }
 
 /** The internal unit use for a unit's answers. */
 export function unitUseFor(use: string | undefined, type: string | undefined): "RESIDENTIAL" | "SHOP" | "OFFICE" | "WAREHOUSE" | "OTHER_BUSINESS" {
   if (use !== "business") return "RESIDENTIAL";
-  if (type === "shop") return "SHOP";
-  if (type === "office") return "OFFICE";
-  if (type === "store") return "WAREHOUSE";
+  if (type === "UT-20") return "SHOP";
+  if (type === "UT-21") return "OFFICE";
+  if (type === "UT-22") return "WAREHOUSE";
   return "OTHER_BUSINESS";
 }
 
 export function optionLabel(key: FixedChoiceKey, id: string | undefined): string | undefined {
-  return CHOICE_QUESTIONS[key].options.find((o) => o.id === id)?.label;
+  return (CHOICE_QUESTIONS[key].options as ChoiceOption[]).find((o) => o.id === id)?.label;
 }
 
-/** The LCDAs to offer once the LGA is known: "Not sure" first (P2.23), then that LGA's LCDAs. */
+/** The LGA question: the likely LGA read from the address, Another LGA and Outside Lagos; or the full list. */
+export function lgaOptions(suggested?: string): ChoiceOption[] {
+  const lga = suggested && LAGOS_LGAS.find((l) => l.toLowerCase() === suggested.trim().toLowerCase());
+  if (!lga) return CHOICE_QUESTIONS.lga.options;
+  return [{ id: lga, label: lga }, { id: ANOTHER_LGA, label: "Another LGA" }, { id: OUTSIDE_LAGOS, label: "Outside Lagos" }];
+}
+
+/** The LCDAs to offer once the LGA is known: that LGA's LCDAs, then Not sure (KO-PR-06). */
 export function lcdaOptions(lcdas: string[]): ChoiceOption[] {
-  return [{ id: "not_sure", label: "Not sure", description: "That's fine, we can leave it for now" }, ...lcdas.map((l) => ({ id: l, label: l }))];
+  return [...lcdas.map((l) => ({ id: l, label: l })), { id: "not_sure", label: "Not sure" }];
 }
 
 /** A tapped option's reply id: "ch:<key>:<option id>". */
@@ -207,9 +259,10 @@ export function parseChoiceReplyId(replyId: string | undefined): { key: ChoiceKe
   return { key: m[1] as ChoiceKey, optionId: m[2]! };
 }
 
-/** Match a typed answer to an option (WhatsApp users may type the option instead of tapping it). */
-export function matchTypedOption(options: ChoiceOption[], text: string): ChoiceOption | undefined {
-  const t = text.trim().toLowerCase().replace(/[.!]+$/, "");
-  if (!t) return undefined;
-  return options.find((o) => o.label.toLowerCase() === t || o.id.toLowerCase() === t);
+/**
+ * Typed text never answers a tap question (KO-RUL-02), even when it matches an option. Kept for
+ * the one exception the brief allows: none today, so nothing typed matches.
+ */
+export function matchTypedOption(_options: ChoiceOption[], _text: string): ChoiceOption | undefined {
+  return undefined;
 }

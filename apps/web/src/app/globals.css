@@ -1021,3 +1021,24 @@ h2 { letter-spacing: -0.03em; }
   .bld-shell { flex-direction: column; }
   .bld-side { width: 100% !important; max-height: 46vh; border-right: none; border-bottom: 1px solid var(--k-border); }
 }
+
+/* The acceptance screen: one panel over the chat (KO-RUL-25). Accept is pinned at the bottom. */
+.chat-panel, .iphone-screen { position: relative; }
+.wa-sheet { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: #fff; color: #111b21; }
+.wa-sheet-head { display: grid; grid-template-columns: 64px 1fr 40px; align-items: center; gap: 4px; padding: 10px 12px; background: #075e54; color: #fff; }
+.wa-sheet-title { font-size: 14px; text-align: center; line-height: 1.3; }
+.wa-sheet-back, .wa-sheet-close { background: transparent; border: none; color: #fff; font: inherit; font-size: 14px; cursor: pointer; padding: 4px; }
+.wa-sheet-close { justify-self: end; font-size: 20px; line-height: 1; }
+.wa-sheet-back { justify-self: start; }
+.wa-sheet-body { flex: 1; overflow-y: auto; padding: 12px 14px; font-size: 13px; line-height: 1.5; }
+.wa-sheet-body .wa-doc-summary { padding: 0 0 10px; }
+.wa-sheet-link { display: block; margin-top: 10px; background: transparent; border: none; padding: 0; font: inherit; font-size: 13px; font-weight: 600; color: #027eb5; text-decoration: underline; cursor: pointer; text-align: left; }
+.wa-sheet-sec { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 11px 2px; background: transparent; border: none; border-bottom: 1px solid rgba(0,0,0,.07); font: inherit; font-size: 13px; text-align: left; color: #111b21; cursor: pointer; }
+.wa-sheet-foot { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid rgba(0,0,0,.08); background: #fff; }
+.wa-sheet-foot .wa-doc-accept { width: 100%; }
+.chat-panel .wa-sheet-body, .chat-panel .wa-sheet-sec, .chat-panel .wa-sheet-link { font-size: 14px; }
+
+/* One conversation on screen (KO-RUL-26): the line shown where the chat is open elsewhere. */
+.wa-elsewhere { flex: 1; display: grid; place-items: center; align-content: center; gap: 12px; padding: 24px; text-align: center; background: #efeae2; color: #111b21; font-size: 14px; }
+.wa-elsewhere p { margin: 0; }
+@media (max-width: 768px) { body.chat-open .iphone-mock { display: none; } }

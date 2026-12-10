@@ -43,7 +43,8 @@ interface Landlord360 {
   channel: string;
   joinedAt: string;
   termsAcceptedAt: string | null;
-  acceptances: { at: string; channel: string; ip: string | null; documents: { kind: string; version: number }[] }[];
+  acceptances: { at: string; channel: string; ip: string | null; documents: { kind: string; version: number }[]; record: Record<string, unknown> | null }[];
+  addressFiles?: { reference: string; address: string; basis: string | null; lga: string | null; lcda: string | null; details: Record<string, unknown> | null; buildings: { name: string; type: string }[] | null; units: string[]; createdAt: string }[];
   contacts: { channel: string; value: string | null; verified: boolean }[];
   profile: Record<string, unknown>;
   properties: Property[];
@@ -93,6 +94,17 @@ function show(key: string, v: unknown): string {
   return String(v);
 }
 
+const BASIS_LABELS: Record<string, string> = {
+  PB_01_INDIVIDUAL_RESIDENTIAL: "Individual Landlord",
+  PB_11_CO_OWNED_JOINT: "Multiple Landlords",
+  PB_05_FAMILY: "Family Landlord",
+  PB_04_CORPORATE: "Corporate Landlord",
+  PB_06_ESTATE_PORTFOLIO: "Estate portfolio",
+  PB_07_PROPERTY_MANAGEMENT_COMPANY: "Management company",
+  PB_08_AUTHORISED_REPRESENTATIVE: "Representative",
+  PB_09_DEVELOPER_HOLDING: "Developer holding",
+  PB_10_RELIGIOUS_CHARITABLE_INSTITUTIONAL: "Religious or charitable",
+};
 const DOC_NAMES: Record<string, string> = { TERMS_OF_USE: "Terms of Use", MANDATE: "Mandate", PRIVACY_NOTICE: "Privacy notice" };
 const SERVICE_NAMES: Record<string, string> = { TENANCY_MANAGEMENT: "Realty Mandate (tenancy)", LETTING: "Realty Mandate (letting)", PROPERTY_MANAGEMENT: "Property management" };
 const useLabel = (u: string) => (u === "MIXED_USE" ? "with shops or open space" : u === "COMMERCIAL" ? "business" : "homes");
@@ -213,8 +225,18 @@ export default function Landlord360Page() {
                   {l.acceptances.map((a, i) => (
                     <tr key={i}>
                       <Td>{new Date(a.at).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}</Td>
-                      <Td>{a.documents.map((d) => `${DOC_NAMES[d.kind] ?? d.kind} v${d.version}`).join(", ")}</Td>
-                      <Td>{a.channel === "web" ? "Website chat" : a.channel === "whatsapp" ? "WhatsApp" : a.channel}{a.ip ? <div style={{ fontSize: 11.5, color: "var(--k-text-muted)" }}>{a.ip}</div> : null}</Td>
+                      <Td>
+                        {a.documents.map((d) => `${DOC_NAMES[d.kind] ?? d.kind} v${d.version}`).join(", ")}
+                        {a.record ? (
+                          <div style={{ fontSize: 12, color: "var(--k-text-muted)", marginTop: 4 }}>
+                            Acceptance Record: {String(a.record.version ?? "")}, dated {String(a.record.dated ?? "")}, {String(a.record.address ?? "")}
+                            {a.record.unit ? `, ${String(a.record.unit)}` : ""}
+                            {Array.isArray(a.record.tenants) ? `, tenants: ${(a.record.tenants as string[]).join(", ")}` : ""}
+                            {Array.isArray(a.record.otherLandlords) ? `, for: ${(a.record.otherLandlords as string[]).join(", ")}` : ""}
+                          </div>
+                        ) : null}
+                      </Td>
+                      <Td>{a.channel === "web" || a.channel === "WEBSITE_CHAT" ? "Website chat" : a.channel === "whatsapp" || a.channel === "WHATSAPP" ? "WhatsApp" : a.channel}{a.ip ? <div style={{ fontSize: 11.5, color: "var(--k-text-muted)" }}>{a.ip}</div> : null}</Td>
                     </tr>
                   ))}
                 </Table>
@@ -222,7 +244,33 @@ export default function Landlord360Page() {
             </Section>
           </div>
 
-          <Section title={`Properties (${l.properties.length})`} subtitle="Each rentable unit is its own Property File, created when the Terms of Use are accepted. Each tenancy and each letting has its own Realty Mandate (KIATAKER REALTY LTD).">
+          {l.addressFiles && l.addressFiles.length > 0 && (
+            <Section title={`Addresses (${l.addressFiles.length})`} subtitle="Each address is put on record when the Terms of Use are accepted. Its units are added when a tenancy is recorded or a tenant is sought.">
+              <Table head={["Reference", "Address", "Basis", "Buildings", "Units", "Added"]}>
+                {l.addressFiles.map((a) => {
+                  const cda = (a.details?.cdaWithin ?? null) as { cda?: string; answer?: string } | null;
+                  const assoc = (a.details?.estateAssociation ?? null) as { answer?: string; name?: string | null } | null;
+                  return (
+                    <tr key={a.reference}>
+                      <Td mono>{a.reference}</Td>
+                      <Td>
+                        {a.address}
+                        <div style={{ fontSize: 12, color: "var(--k-text-muted)" }}>{[a.lcda, a.lga].filter(Boolean).join(", ")}</div>
+                        {cda ? <div style={{ fontSize: 12, color: "var(--k-text-muted)" }}>Within {cda.cda}: {cda.answer}</div> : null}
+                        {assoc ? <div style={{ fontSize: 12, color: "var(--k-text-muted)" }}>Association: {assoc.name ?? assoc.answer}</div> : null}
+                      </Td>
+                      <Td>{BASIS_LABELS[a.basis ?? ""] ?? a.basis ?? "Individual Landlord"}</Td>
+                      <Td>{(a.buildings ?? []).map((b) => b.name).join(", ") || "None yet"}</Td>
+                      <Td>{a.units.length ? a.units.join(", ") : "No unit yet"}</Td>
+                      <Td>{new Date(a.createdAt).toLocaleDateString("en-NG", { dateStyle: "medium" })}</Td>
+                    </tr>
+                  );
+                })}
+              </Table>
+            </Section>
+          )}
+
+          <Section title={`Units (${l.properties.length})`} subtitle="Each rentable unit is its own Property File, added when a tenancy is recorded for it. Each tenancy and each letting has its own Realty Mandate (KIATAKER REALTY LTD).">
             {l.properties.length === 0 ? (
               <Empty>No properties yet.</Empty>
             ) : (

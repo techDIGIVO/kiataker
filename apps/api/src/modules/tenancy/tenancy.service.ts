@@ -41,10 +41,10 @@ export class TenancyService {
     private readonly outbound: OutboundService,
   ) {}
 
-  private derivePhase(commencement: Date, expiry: Date): "FUTURE_DATED" | "CURRENT" | "EXPIRED" {
+  private derivePhase(commencement: Date, expiry: Date | null): "FUTURE_DATED" | "CURRENT" | "EXPIRED" {
     const now = new Date();
     if (commencement > now) return "FUTURE_DATED";
-    if (expiry < now) return "EXPIRED";
+    if (expiry && expiry < now) return "EXPIRED";
     return "CURRENT";
   }
 
@@ -77,7 +77,11 @@ export class TenancyService {
     if (!link) throw new Forbidden("This property is not on your account");
   }
 
-  /** Record an existing tenancy (EXISTING route, GJ-03). Requires the accuracy prompt (TEN-08). */
+  /**
+   * Record a tenancy as the landlord states it (GJ-03): a tenant already living there (EXISTING)
+   * or one agreed who hasn't moved in yet (ORIGINATION), with one tenant or several sharing one
+   * rent. Requires the accuracy statement (TEN-08, TEN-17).
+   */
   async recordExisting(participantId: string, body: unknown): Promise<TenancyDto> {
     const input = validate(RecordExistingTenancySchema, body);
     await this.assertOwnership(participantId, input.propertyId);
@@ -87,7 +91,9 @@ export class TenancyService {
     if (property.state !== "MANAGED") throw new Conflict("The property is not under management");
 
     const commencement = new Date(input.terms.commencementDate);
-    const expiry = new Date(input.terms.expiryDate);
+    const expiry = input.terms.expiryDate ? new Date(input.terms.expiryDate) : null;
+    const tenants = input.tenants ?? (input.tenant ? [input.tenant] : []);
+    const route = input.route ?? "EXISTING";
 
     const tenancy = await this.prisma.$transaction(async (tx) => {
       const occupancy = await tx.occupancy.create({
@@ -97,13 +103,14 @@ export class TenancyService {
         data: {
           occupancyId: occupancy.id,
           propertyId: property.id,
-          route: "EXISTING",
+          route,
           managementState: "MANAGED",
           lifecyclePhase: this.derivePhase(commencement, expiry),
           status: "RECORDED",
           commencementDate: commencement,
           expiryDate: expiry,
           acceptedCommencementSource: "landlord",
+          rentPosition: input.rentPosition ?? null,
           createdBy: participantId,
         },
       });
@@ -119,19 +126,21 @@ export class TenancyService {
           effectiveFrom: commencement,
         },
       });
-      const profile = await tx.tenantProfile.create({
-        data: {
-          name: input.tenant.name,
-          contactPoints: {
-            whatsapp: input.tenant.whatsapp ?? null,
-            email: input.tenant.email ?? null,
+      for (const tenant of tenants) {
+        const profile = await tx.tenantProfile.create({
+          data: {
+            name: tenant.name,
+            contactPoints: {
+              whatsapp: tenant.whatsapp ?? null,
+              email: tenant.email ?? null,
+            },
+            source: "LANDLORD_SUPPLIED",
           },
-          source: "LANDLORD_SUPPLIED",
-        },
-      });
-      await tx.tenancyParticipant.create({
-        data: { tenancyId: t.id, tenantProfileId: profile.id, role: "TENANT" },
-      });
+        });
+        await tx.tenancyParticipant.create({
+          data: { tenancyId: t.id, tenantProfileId: profile.id, role: "TENANT" },
+        });
+      }
       await tx.tenancyAccuracyAcknowledgement.create({
         data: { tenancyId: t.id, landlordId: participantId, copyVersion: 1, channel: "app" },
       });
@@ -139,7 +148,7 @@ export class TenancyService {
         data: {
           propertyId: property.id,
           eventType: "tenancy.recorded",
-          summary: `Existing tenancy recorded for ${input.tenant.name}`,
+          summary: `${route === "EXISTING" ? "Existing tenancy" : "New tenancy, not moved in yet,"} recorded for ${tenants.map((x) => x.name).join(", ")}`,
         },
       });
       await this.outbox.emit(tx, "tenancy.recorded", t.id, { propertyId: property.id });

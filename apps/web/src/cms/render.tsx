@@ -435,7 +435,7 @@ function SimulatorBlock({ block }: { block: Block }) {
       <div className="container">
         <div className="two-grid" style={{ alignItems: "center" }}>
           <div>
-            <span className="overline" style={{ color: dark ? "#9FE0C1" : "var(--k-green-primary)" }}>Live WhatsApp demo</span>
+            <span className="overline" style={{ color: dark ? "#9FE0C1" : "var(--k-green-primary)" }}>Chat with Kiataker</span>
             {p.heading && <h2 style={{ fontSize: "clamp(36px,5vw,56px)", lineHeight: 1.03, margin: "18px 0 18px", color: dark ? "#fff" : undefined }}>{p.heading}</h2>}
             {p.subhead && <p style={{ fontSize: 20, marginBottom: 26, color: dark ? "#D9EAE1" : "var(--k-text-secondary)", maxWidth: 460 }}>{p.subhead}</p>}
             {(p.points as string[] | undefined) && (
@@ -450,11 +450,11 @@ function SimulatorBlock({ block }: { block: Block }) {
                 ))}
               </ul>
             )}
-            <a className={dark ? "btn btn-light" : "btn btn-primary"} href="/simulator">Open the full demo</a>
+            <a className={dark ? "btn btn-light" : "btn btn-primary"} href="#chat">Chat with Kiataker</a>
             <p style={{ fontSize: 14, marginTop: 16, color: dark ? "rgba(255,255,255,.7)" : "var(--k-text-muted)" }}>No download needed. Type or tap, right here.</p>
           </div>
           <div style={{ display: "grid", placeItems: "center" }}>
-            <WhatsAppSim maxWidth={340} />
+            <WhatsAppSim maxWidth={340} inline />
           </div>
         </div>
       </div>

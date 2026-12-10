@@ -143,17 +143,18 @@ export class AdminService {
     return {
       links: links.map((l) => ({ id: l.id, code: l.code, lga: l.lga, source: l.source, place: l.place, note: l.note, active: l.active, createdAt: l.createdAt.toISOString(), landlords: byCode.get(l.code) ?? 0 })),
       byLga: [...byLga.entries()].map(([lga, landlords]) => ({ lga, landlords })).sort((a, b) => b.landlords - a.landlords),
-      event: (eventRow?.value as { active?: boolean; title?: string; lga?: string } | undefined) ?? { active: false, title: "", lga: "" },
+      event: (eventRow?.value as { active?: boolean; title?: string; lga?: string; cda?: string } | undefined) ?? { active: false, title: "", lga: "", cda: "" },
       cdaContacts,
     };
   }
 
   /** Switch the live event on or off (Kiana welcomes people to it and asks about their CDA). */
-  async setEvent(staffId: string, body: { active?: unknown; title?: unknown; lga?: unknown }) {
+  async setEvent(staffId: string, body: { active?: unknown; title?: unknown; lga?: unknown; cda?: unknown }) {
     const value = {
       active: body.active === true,
       title: typeof body.title === "string" ? body.title.trim().slice(0, 200) : "",
       lga: typeof body.lga === "string" ? body.lga.trim().slice(0, 80) : "",
+      cda: typeof body.cda === "string" ? body.cda.trim().slice(0, 120) : "",
     };
     if (value.active && (!value.title || !value.lga)) throw new Conflict("Enter the event's name and its LG or LCDA");
     await this.prisma.setting.upsert({ where: { key: "agent.event" }, update: { value, author: staffId }, create: { key: "agent.event", value, author: staffId } });
@@ -230,7 +231,7 @@ export class AdminService {
           property: {
             include: {
               tenancies: { orderBy: { createdAt: "desc" }, include: { terms: { orderBy: { version: "desc" }, take: 1 }, participants: { include: { tenantProfile: true } } } },
-              timeline: { where: { eventType: { in: ["property.details_recorded", "service.requested"] } }, orderBy: { at: "desc" }, take: 5 },
+              timeline: { where: { eventType: { in: ["property.details_recorded", "mandate.accepted", "service.requested"] } }, orderBy: { at: "desc" }, take: 5 },
               mandates: { where: { service: { not: null } }, orderBy: { createdAt: "desc" }, include: { organisation: true } },
             },
           },
@@ -270,7 +271,24 @@ export class AdminService {
         channel: a.channel,
         ip: a.ip,
         documents: a.versions.map((v) => ({ kind: v.termsVersion.document.kind, version: v.termsVersion.version })),
+        // The Acceptance Record generated at the moment of acceptance (MT-2026-003, RM-2026-002).
+        record: (a.record as Record<string, unknown> | null) ?? null,
       })),
+      // Each address put on record by the Terms of Use, with the basis the landlord stated (PRD v2.02).
+      addressFiles: buildings
+        .filter((b) => b.termsAcceptanceId)
+        .map((b) => ({
+          reference: b.reference,
+          address: b.addressRaw,
+          basis: b.basis,
+          authority: b.authorityEvidence,
+          lga: b.lga,
+          lcda: b.lcda,
+          details: b.details,
+          buildings: b.structures,
+          units: links.filter((l) => l.property.buildingId === b.id).map((l) => l.property.unit ?? l.property.reference),
+          createdAt: b.createdAt.toISOString(),
+        })),
       termsAcceptedAt: p.termsAcceptances.find((a) => a.versions.some((v) => v.termsVersion.document.kind === "TERMS_OF_USE"))?.acceptedAt.toISOString() ?? null,
       contacts,
       profile: data,

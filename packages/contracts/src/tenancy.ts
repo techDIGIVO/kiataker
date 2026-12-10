@@ -13,26 +13,37 @@ export const TenancyStatusSchema = z.enum([
 ]);
 
 /** Record an existing tenancy (TEN route EXISTING, GJ-03). Opens with the accuracy prompt. */
-export const RecordExistingTenancySchema = z.object({
-  propertyId: z.string(),
-  tenant: z.object({
-    name: z.string().min(2).max(120),
-    whatsapp: z.string().optional(),
-    email: z.string().email().optional(),
-  }),
-  terms: z.object({
-    rentKobo: KoboSchema,
-    frequency: z.enum(["monthly", "quarterly", "biannual", "annual"]),
-    cautionFeeKobo: KoboSchema.optional(),
-    serviceChargeKobo: KoboSchema.optional(),
-    noticePeriod: z.string().optional(),
-    commencementDate: z.string(),
-    expiryDate: z.string(),
-  }),
-  accuracyAcknowledged: z.literal(true, {
-    errorMap: () => ({ message: "Please confirm the details are accurate before recording" }),
-  }),
+const TenantInputSchema = z.object({
+  name: z.string().min(2).max(120),
+  whatsapp: z.string().optional(),
+  email: z.string().email().optional(),
 });
+
+export const RecordExistingTenancySchema = z
+  .object({
+    propertyId: z.string(),
+    /** One tenant, or several sharing one rent (TEN-19): each is jointly responsible. */
+    tenant: TenantInputSchema.optional(),
+    tenants: z.array(TenantInputSchema).min(1).max(6).optional(),
+    /** EXISTING: a tenant already living there. ORIGINATION: agreed, not moved in yet. */
+    route: z.enum(["EXISTING", "ORIGINATION"]).optional(),
+    terms: z.object({
+      rentKobo: KoboSchema,
+      frequency: z.enum(["monthly", "quarterly", "biannual", "annual"]),
+      cautionFeeKobo: KoboSchema.optional(),
+      serviceChargeKobo: KoboSchema.optional(),
+      noticePeriod: z.string().optional(),
+      commencementDate: z.string(),
+      /** Omitted for a tenancy with no fixed end (periodic). */
+      expiryDate: z.string().optional(),
+    }),
+    /** PENDING: the current period's rent waits for the landlord's answer and is never shown as overdue (TEN-22). */
+    rentPosition: z.literal("PENDING").optional(),
+    accuracyAcknowledged: z.literal(true, {
+      errorMap: () => ({ message: "Please confirm the details are accurate before recording" }),
+    }),
+  })
+  .refine((v) => v.tenant || v.tenants?.length, { message: "At least one tenant is needed", path: ["tenants"] });
 export type RecordExistingTenancyInput = z.infer<typeof RecordExistingTenancySchema>;
 
 export const TenancySchema = z.object({
