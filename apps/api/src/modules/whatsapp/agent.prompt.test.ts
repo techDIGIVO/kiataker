@@ -70,9 +70,10 @@ describe("onboarding context", () => {
   it("puts an open decision before anything else", () => {
     const r: AgentRecords = {
       channel: "web",
-      landlord: { displayName: "Ada", profile: { fullName: "Ada Obi" }, decisions: ["Rent position for Chinedu at Flat 1: ask_choice rent_position"], addresses: [], properties: [] },
+      landlord: { displayName: "Ada", profile: { fullName: "Ada Obi" }, decisions: ["Rent position for Flat 1 (Tenancies)"], decisionsMessage: "1 thing needs your decision: 1 in Tenancies.", addresses: [], properties: [] },
     };
-    expect(onboardingGaps(r)[0]).toMatch(/^open decision/);
+    expect(onboardingGaps(r)[0]).toMatch(/^decisions first/);
+    expect(buildAgentContext(r, new Date())).toContain('"1 thing needs your decision: 1 in Tenancies." with CHOICES: Review');
   });
 
   it("in event mode adds only the CDA question and never mentions the event", () => {

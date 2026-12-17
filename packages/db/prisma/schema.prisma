@@ -1292,6 +1292,9 @@ model RentCharge {
   amountKobo  BigInt
   status      String    @default("DUE") // DUE | OVERDUE | PAID | UNCONFIRMED (TEN-22)
   paidAt      DateTime?
+  /// The overdue rent decision is Waiting until this date (Give more time), or for a notice or a reported payment (KO-TN-23).
+  waitUntil   DateTime?
+  waitReason  String? // more_time | notice | payment_reported
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 

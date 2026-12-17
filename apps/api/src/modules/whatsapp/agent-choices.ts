@@ -165,29 +165,84 @@ export const CHOICE_QUESTIONS = {
       ["decide_later", "Decide later", "Choose before any document is prepared"],
     ]),
   },
+  // KO-TN-23, KO-FW-113: the overdue rent decision.
+  overdue_rent: { prompt: "What would you like to do?", options: opts([["confirm_payment", "Confirm payment"], ["issue_notice", "Issue a notice"], ["more_time", "Give more time"]]) },
+  // KO-NA-03: the notice to issue (options are the counsel-approved notice templates).
+  notice_type: { prompt: "Which notice?", options: [] as ChoiceOption[] },
+  // KO-FW-62: before the landlord confirms a notice.
+  notice_confirm: { prompt: "Shall we prepare it?", options: opts([["confirm", "Confirm"], ["not_now", "Not now"]]) },
   // TEN-22, KO-TN-22: the landlord's first decision after recording a tenant already living there.
   rent_position: { prompt: "Has the tenant paid rent for the current period?", options: opts([["PAID", "Paid in full"], ["PART", "Part paid"], ["UNPAID", "Not paid"]]) },
-  // Letting (interim, until the full Letting Instructions are built).
-  letting_availability: { prompt: "When will the unit be ready for a new tenant?", options: opts([["now", "It is vacant now"], ["within_1m", "Within a month"], ["within_3m", "In 1 to 3 months"]]) },
-  tenant_preference: { prompt: "What kind of tenant would you prefer?", options: opts([["family", "A family"], ["single", "A single person"], ["company", "A company"], ["any", "No preference"]]) },
+  // Getting a tenant: the Letting Instructions (KO-GT-03 to KO-GT-09), stored codes from the brief.
+  ready_to_let: { prompt: "Is the unit ready to let as it is?", options: opts([["READY", "Ready as it is"], ["NEEDS_WORK", "Needs work"]]) },
+  works_needed: {
+    prompt: "What work does it need? Choose all that apply.",
+    options: opts([
+      ["CLEANING", "Cleaning"], ["PAINTING", "Painting"], ["GENERAL_REPAIRS", "General repairs"], ["PLUMBING", "Plumbing"], ["ELECTRICAL", "Electrical"],
+      ["DOORS_WINDOWS_LOCKS", "Doors, windows or locks"], ["FITTINGS_FIXTURES", "Fittings and fixtures"], ["ROOF_CEILING", "Roof or ceiling"], ["OTHER", "Other", "Type what it is"], ["DONE", "Done", "That's all the work"],
+    ]),
+  },
+  meter: { prompt: "Which electricity meter?", options: opts([["PREPAID", "Prepaid meter"], ["POSTPAID", "Postpaid meter"], ["NONE_ESTIMATED", "No meter", "Billed by estimate"], ["NOT_SURE", "Not sure"]]) },
+  meter_shared: { prompt: "Meter shared with other units?", options: opts([["OWN", "Its own meter"], ["SHARED", "Shared meter"], ["NOT_SURE", "Not sure"]]) },
+  bill_electricity: { prompt: "Any unpaid electricity bill?", options: opts([["NO", "No"], ["YES", "Yes"], ["NOT_SURE", "Not sure"]]) },
+  bill_water: { prompt: "Any unpaid water bill?", options: opts([["NO", "No"], ["YES", "Yes"], ["NOT_SURE", "Not sure"]]) },
+  bill_waste: { prompt: "Any unpaid waste bill?", options: opts([["NO", "No"], ["YES", "Yes"], ["NOT_SURE", "Not sure"]]) },
+  bill_service: { prompt: "Any unpaid service charge?", options: opts([["NO", "No"], ["YES", "Yes"], ["NOT_SURE", "Not sure"]]) },
+  letting_length: { prompt: "How long is the tenancy?", options: opts([["P6M", "6 months"], ["P1Y", "1 year"], ["P2Y", "2 years"], ["P3Y", "3 years"], ["P5Y", "5 years"]]) },
+  permitted_use: {
+    prompt: "What can the unit be used for?",
+    options: opts([["RESIDENTIAL", "Home only"], ["RESIDENTIAL_OFFICE", "Home and office"], ["OFFICE", "Office"], ["SHOP", "Shop"], ["WAREHOUSE", "Warehouse"]]),
+  },
+  letting_frequency: { prompt: "How often is the rent paid?", options: opts([["yearly", "Yearly"], ["half_yearly", "Every 6 months"], ["quarterly", "Quarterly"], ["monthly", "Monthly"]]) },
+  rent_negotiable: { prompt: "Is the rent negotiable?", options: opts([["yes", "Yes"], ["no", "No"]]) },
+  caution_required: { prompt: "Caution fee required?", options: opts([["yes", "Yes"], ["no", "No"]]) },
+  letting_service_charge: { prompt: "Does the new tenant pay a service charge?", options: opts([["yes", "Yes"], ["no", "No"]]) },
+  letting_association: {
+    prompt: "Is the property in an estate or on a street with a residents' or landlords' association? A new tenant may need to know its rules and levies.",
+    options: opts([["YES", "Yes"], ["NO", "No"], ["NOT_SURE", "Not sure"]]),
+  },
+  letting_agreement: {
+    prompt: "Which tenancy agreement?",
+    options: opts([["UPLOAD", "Upload agreement", "One you already have. Our team collects it"], ["STANDARD", "Standard form", "Kiataker's free form, completed with your terms"]]),
+  },
+  door_opener: { prompt: "Who opens the door for viewings?", options: opts([["LANDLORD", "I will"], ["NOMINEE", "Someone else"]]) },
+  viewing_days: { prompt: "Which days can visitors get in?", options: opts([["ANY_DAY", "Any day"], ["WEEKDAYS", "Weekdays only"], ["WEEKENDS", "Weekends only"], ["BY_ARRANGEMENT", "By arrangement"]]) },
+  // KO-GT-04, KO-DB-05: works for a letting, while `layer.maintenance` is Off.
+  works_done: { prompt: "Are the works done?", options: opts([["confirm", "Confirm"], ["not_yet", "Not yet"]]) },
 } satisfies Record<string, ChoiceQuestion>;
 
 export type FixedChoiceKey = keyof typeof CHOICE_QUESTIONS;
 /** Choices whose options come from the landlord's records or a document, not a fixed list. */
-export type SpecialChoiceKey = "terms" | "tenancy_mandate" | "letting_mandate" | "which_property" | "which_unit";
+export type SpecialChoiceKey = "terms" | "tenancy_mandate" | "letting_mandate" | "terms_update" | "mandate_update" | "which_property" | "which_unit" | "letting_unit";
 export type ChoiceKey = FixedChoiceKey | SpecialChoiceKey;
 
-export const CHOICE_KEYS = [...(Object.keys(CHOICE_QUESTIONS) as FixedChoiceKey[]), "terms", "tenancy_mandate", "letting_mandate", "which_property", "which_unit"] as const;
+export const CHOICE_KEYS = [...(Object.keys(CHOICE_QUESTIONS) as FixedChoiceKey[]), "terms", "tenancy_mandate", "letting_mandate", "terms_update", "mandate_update", "which_property", "which_unit", "letting_unit"] as const;
+/** The acceptance screens: answered only on the screen, with Accept, Not now or I'm under 18. */
+export const DOC_KEYS = ["terms", "tenancy_mandate", "letting_mandate", "terms_update", "mandate_update"];
 
 /** Answers that belong to one property draft (cleared when it is created or a new one starts). */
 export const PROPERTY_KEYS = ["participant_basis", "family_acting_with", "acting_role", "lga", "lcda", "estate_association", "cda_within", "property"];
 /** Answers that belong to the unit being added while recording a tenancy. */
 export const UNIT_KEYS = ["which_unit", "same_building", "building_type", "unit_use", "unit_type_home", "unit_type_business", "facilities", "unit"];
+export const DECISION_KEYS = ["rent_position", "overdue_rent", "notice_confirm", "notice_type"];
 export const TENANCY_KEYS = [
   ...UNIT_KEYS, "tenancy_route", "tenant_count", "tenant_number", "whatsapp_consent", "tenancy_length", "renewed", "route_switch", "rent_period",
   "service_charge", "other_charges", "service_charge_frequency", "agreement_copy", "notice_period", "guarantor", "agreement_route", "tenancy",
 ];
-export const LETTING_KEYS = ["which_property", "letting_availability", "tenant_preference", "asking_rent", "letting_notes"];
+export const LETTING_KEYS = [
+  ...UNIT_KEYS, "letting_unit", "ready_to_let", "works", "meter", "meter_shared", "bill_electricity", "bill_water", "bill_waste", "bill_service", "letting_length", "permitted_use",
+  "letting_frequency", "rent_negotiable", "caution_required", "letting_service_charge", "service_charge_frequency", "letting_association", "letting_agreement", "door_opener", "viewing_days", "letting",
+];
+
+/** The uses a unit can be let for (KO-GT-03): home units, the one business use a business type fixes, all five in a House with shops. */
+export function usesFor(unit: { use?: string; unitType?: string; buildingType?: string }): string[] {
+  if (unit.buildingType === "BLD-06") return ["RESIDENTIAL", "RESIDENTIAL_OFFICE", "OFFICE", "SHOP", "WAREHOUSE"];
+  if (unit.unitType === "UT-21") return ["OFFICE"];
+  if (unit.unitType === "UT-20") return ["SHOP"];
+  if (unit.unitType === "UT-22") return ["WAREHOUSE"];
+  if (unit.use === "business") return ["OFFICE", "SHOP", "WAREHOUSE"];
+  return ["RESIDENTIAL", "RESIDENTIAL_OFFICE"];
+}
 
 /** Home units: a building type that says the unit is a home (KO-TN-04). */
 const HOME_BUILDINGS = new Set(["BLD-01", "BLD-02", "BLD-03", "BLD-04"]);

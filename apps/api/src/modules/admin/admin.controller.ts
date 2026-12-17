@@ -80,6 +80,22 @@ export class AdminController {
     return this.admin.setEvent(user.sub, body ?? {});
   }
 
+  /** Get a tenant: the communities covered, and the addresses waiting to be placed (KO-GT-02). */
+  @Get("letting/coverage")
+  lettingCoverage() {
+    return this.admin.lettingCoverage();
+  }
+
+  @Put("letting/coverage")
+  setLettingCoverage(@CurrentUser() user: RequestUser, @Body() body: { communities?: string[] }) {
+    return this.admin.setLettingCoverage(user.sub, body ?? {});
+  }
+
+  @Put("addresses/:reference/community")
+  placeAddress(@CurrentUser() user: RequestUser, @Param("reference") reference: string, @Body() body: { community?: string }) {
+    return this.admin.placeAddress(user.sub, reference, body ?? {});
+  }
+
   @Get("acquisition/links")
   acquisitionLinks() {
     return this.admin.acquisitionLinks();

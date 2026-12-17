@@ -37,6 +37,66 @@ interface Board {
 
 const DEFAULT_EVENT = "CDC meeting, Ifako-Ijaiye LCDA";
 
+interface Coverage { communities: string[]; addresses: { reference: string; address: string; lga: string | null; lcda: string | null; requestedAt: string }[] }
+
+/** Get a tenant (KO-GT-02): which communities Kiataker gets tenants in, and placing waiting addresses. */
+function CoverageCard() {
+  const [cov, setCov] = useState<Coverage | null>(null);
+  const [text, setText] = useState("");
+  const [place, setPlace] = useState<Record<string, string>>({});
+  const [note, setNote] = useState("");
+  const load = async () => {
+    const c = await apiGet<Coverage>("/internal/letting/coverage");
+    setCov(c);
+    setText(c.communities.join("\n"));
+  };
+  useEffect(() => {
+    void load().catch((e) => setNote((e as Error).message));
+  }, []);
+  const save = async () => {
+    try {
+      await apiSend("PUT", "/internal/letting/coverage", { communities: text.split("\n").map((l) => l.trim()).filter(Boolean) });
+      setNote("Saved.");
+      await load();
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+  };
+  const placeOne = async (reference: string) => {
+    try {
+      await apiSend("PUT", `/internal/addresses/${reference}/community`, { community: place[reference] ?? "" });
+      setNote(`Placed ${reference}.`);
+      await load();
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+  };
+  const field = { borderRadius: 8, border: "1px solid var(--k-border)", padding: "8px 10px", fontSize: 14 };
+  return (
+    <Section title="Get a tenant: communities covered" subtitle="Kiana takes Letting Instructions only for an address placed in a covered community. One community per line, as written on the address placement. Kiana never names a community to a landlord.">
+      <div style={{ display: "grid", gap: 10, padding: 16 }}>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} style={{ ...field, fontFamily: "inherit" }} placeholder={"Ijaiye Ojokoro CDA\nAgbado Oke-Odo Progressive CDA"} />
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button className="btn" style={{ height: 40, fontSize: 14 }} onClick={() => void save()}>Save coverage</button>
+          {note && <span style={{ fontSize: 13, color: "var(--k-text-muted)" }}>{note}</span>}
+        </div>
+      </div>
+      {cov && cov.addresses.length > 0 && (
+        <Table head={["Address waiting to be placed", "LG / LCDA", "Community", ""]}>
+          {cov.addresses.map((a) => (
+            <tr key={a.reference}>
+              <Td>{a.address}<div style={{ fontSize: 11.5, color: "var(--k-text-muted)" }}>{a.reference}</div></Td>
+              <Td>{[a.lcda, a.lga].filter(Boolean).join(", ")}</Td>
+              <Td><input value={place[a.reference] ?? ""} onChange={(e) => setPlace({ ...place, [a.reference]: e.target.value })} style={{ ...field, width: "100%" }} placeholder="Community name" /></Td>
+              <Td><button className="btn btn-outline" style={{ height: 36, fontSize: 13 }} onClick={() => void placeOne(a.reference)}>Place</button></Td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </Section>
+  );
+}
+
 /** Today's event: while it is on, Kiana welcomes everyone who chats to it and asks about their CDA. */
 function EventCard({ current, onSaved }: { current: EventBrief; onSaved: () => void }) {
   const [title, setTitle] = useState(current.title || DEFAULT_EVENT);
@@ -214,6 +274,8 @@ export default function FieldLinksPage() {
           )}
         </Section>
       )}
+
+      <CoverageCard />
 
       {!board && !error && <Banner>Loading field links...</Banner>}
       {board && (

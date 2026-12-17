@@ -93,6 +93,8 @@ export class RentService {
     if (position === "PAID" && charge) {
       await this.settlePayment(participantId, { tenancyId, amountKobo: charge.amountKobo.toString(), reference: "Reported paid by the landlord after recording the tenancy" });
     }
+    // Rent reported unpaid for a period already due is overdue now, as one decision (KO-TN-23).
+    if (position !== "PAID") await this.markOverdue(tenancyId);
   }
 
   /** Mark due charges overdue and emit events (optionally scoped to one tenancy). */
