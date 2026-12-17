@@ -116,6 +116,7 @@ const TOOLS = [
       type: "object",
       properties: {
         full_name: { type: "string", description: "Their full name (KO-SU-04)" },
+        preferred_name: { type: "string", description: "How they would like to be addressed, as they said it (e.g. Chief Ade, Mrs Okafor, Tunde)" },
         email_declined: { type: "boolean", description: "True if they chose not to give an email" },
         notes: { type: "string", description: "Anything else useful for our team" },
       },
@@ -842,7 +843,7 @@ export class AgentService {
       const profile = await this.profile(participantId);
       await this.prisma.landlordProfile.update({ where: { participantId }, data: { data: { ...profile, under18DeclaredAt: new Date().toISOString() } as object } });
       await this.requestHuman(participantId, channel, "Declared under 18 at the Terms or Mandate step");
-      return "They tapped I'm under 18. Nothing was accepted and the draft is on hold; a case is open. Send KO-FW-53 exactly, with a Menu quick reply.";
+      return "They tapped I'm under 18. Nothing was accepted and the draft is on hold; a case is open. Send KO-FW-53 word for word, with a Menu quick reply.";
     }
     if (key === "terms_update" || key === "mandate_update") {
       const label = key === "terms_update" ? "Kiataker's Terms of Use" : "Kiataker Realty Mandate";
@@ -854,16 +855,16 @@ export class AgentService {
       return `They accepted the new version of ${label} just now, once for everything it covers (${covers.length}). Send "Thank you. Accepted on ${acc.dated}. Your copy is in Information." Then carry on with what they were doing.`;
     }
     if (key === "terms") {
-      if (picked.id !== ACCEPT) return "They tapped Not now on the Terms of Use. No Property File exists and every answer is kept. Send KO-FW-47 exactly, with Review Terms of Use and Menu quick replies.";
+      if (picked.id !== ACCEPT) return "They tapped Not now on the Terms of Use. No Property File exists and every answer is kept. Reassure them as KO-FW-47 does, with Review Terms of Use and Menu quick replies.";
       const done = await this.createPropertyFromDraft(await ensure(), channel, meta, draft);
       return `They accepted the Terms of Use just now. ${done}`;
     }
     if (key === "tenancy_mandate") {
-      if (picked.id !== ACCEPT) return "They tapped Not now on the Realty Mandate. The tenancy stays a draft and no tenant was contacted. Send KO-FW-48 exactly, with Review Mandate and Menu quick replies.";
+      if (picked.id !== ACCEPT) return "They tapped Not now on the Realty Mandate. The tenancy stays a draft and no tenant was contacted. Reassure them as KO-FW-48 does, with Review Mandate and Menu quick replies.";
       return `They accepted the Realty Mandate just now. ${await this.recordTenancyFromDraft(await ensure(), channel, meta, draft)}`;
     }
     if (key === "letting_mandate") {
-      if (picked.id !== ACCEPT) return "They tapped Not now on the Letting Instructions and Mandate. Nothing is listed; the answers are kept. Send KO-FW-49 exactly, with Review and accept and Menu quick replies.";
+      if (picked.id !== ACCEPT) return "They tapped Not now on the Letting Instructions and Mandate. Nothing is listed; the answers are kept. Reassure them as KO-FW-49 does, with Review and accept and Menu quick replies.";
       const done = await this.acceptLettingMandate(await ensure(), channel, meta, draft);
       return done
         ? `They accepted the Letting Instructions, the Agency fees and the Realty Mandate for letting just now, for ${done.what}. Send: "Thank you, [First name]. Your Letting Instructions for [Unit label] are approved. Accepted on ${done.dated}. Your copy is in Information." Then: before the listing goes live, a Kiataker inspector visits to take photos so prospective tenants can see what the property looks like${done.works ? ", once the works are done (please arrange the work, then tap Confirm when it's done)" : ""}, and our team will arrange to meet them to confirm their details.${done.works ? "" : " Then \"Our team will contact you to agree a day for the inspector's visit.\""} Then the next steps. Never ask a letting question again.`
@@ -905,7 +906,7 @@ export class AgentService {
         const profile = await this.profile(participantId);
         await this.prisma.landlordProfile.update({ where: { participantId }, data: { data: { ...profile, outsideLagosInterest: new Date().toISOString() } as object } });
         for (const k of [...PROPERTY_KEYS, "lga_full"]) delete draft[k];
-        return "They chose Outside Lagos. Nothing is created and the interest is recorded. Send KO-FW-61 exactly: \"We operate in Lagos at this time. We've noted your interest.\" Promise nothing later.";
+        return "They chose Outside Lagos. Nothing is created and the interest is recorded. Tell them kindly, as KO-FW-61 does: \"We operate in Lagos at this time. We've noted your interest.\" Promise nothing later.";
       }
       if (picked.id === ANOTHER_LGA) {
         draft.lga_full = "1";
@@ -1000,7 +1001,7 @@ export class AgentService {
         await this.decisions.waitForNotice(chargeId);
         await this.requestHuman(participantId, channel, `Prepare a Rent Arrears Demand to ${tenants} at ${tenancy?.property.unit ?? "the unit"}, ${tenancy?.property.addressRaw ?? ""}`);
         delete draft.overdue_charge;
-        return "They tapped Issue a notice, but no Rent Arrears Demand can be issued here yet; a case is open. Send KO-FW-60 exactly: \"That notice can't be issued here yet. Our team will contact you about it.\" Then any other decisions, or the calm state.";
+        return "They tapped Issue a notice, but no Rent Arrears Demand can be issued here yet; a case is open. Tell them, as KO-FW-60 does: \"That notice can't be issued here yet. Our team will contact you about it.\" Then any other decisions, or the calm state.";
       }
       draft.notice_template = template.templateVersionId;
       return `They tapped Issue a notice. Now ask_choice notice_confirm with KO-FW-62: "Rent Arrears Demand to ${tenants}, ${tenancy?.property.unit ?? "the unit"}. Reason: rent of ₦${Number((charge?.amountKobo ?? 0n) / 100n).toLocaleString("en-NG")} outstanding. A notice costs ₦1,000, paid by you when it is issued. We prepare it, work out its dates, and send it to you to approve before it's issued."`;

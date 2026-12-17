@@ -113,6 +113,16 @@ describe("Kiana's instructions", () => {
     expect(AGENT_SYSTEM_PROMPT).not.toMatch(/How did you (first )?hear/);
   });
 
+  it("speak warmly, keeping only the legal, safety and money lines word for word", () => {
+    expect(AGENT_SYSTEM_PROMPT).not.toMatch(/under 12 words|No filler|in the short style/);
+    expect(AGENT_SYSTEM_PROMPT).toContain("## Words that stay exact");
+    expect(AGENT_SYSTEM_PROMPT).toMatch(/how they'd like to be addressed/);
+    expect(onboardingGaps({ channel: "web" })[0]).toMatch(/how they would like to be addressed/);
+    const named = onboardingGaps({ channel: "web", landlord: { displayName: "Chief Ade", profile: { preferredName: "Chief Ade" }, properties: [] } });
+    expect(named.some((g) => /how they would like to be addressed/.test(g))).toBe(false);
+    expect(named.some((g) => /Add a property: the privacy line/.test(g))).toBe(true);
+  });
+
   it("start a new visitor at the first hello, and an account at its first property", () => {
     expect(onboardingGaps({ channel: "web" })[0]).toMatch(/KO-FW-01/);
     const gaps = onboardingGaps({ channel: "web", landlord: { displayName: "Ada", profile: { fullName: "Ada Obi" }, properties: [] } });
