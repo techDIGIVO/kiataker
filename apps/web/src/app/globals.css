@@ -724,7 +724,9 @@ img {
 }
 .wa-in { background: #fff; border-top-left-radius: 2px; }
 .wa-out { background: #dcf8c6; border-top-right-radius: 2px; }
-.wa-time { position: absolute; right: 8px; bottom: 3px; font-size: 9px; color: rgba(0, 0, 0, 0.6); }
+.wa-time { position: absolute; right: 8px; bottom: 3px; font-size: 9px; color: rgba(0, 0, 0, 0.6); white-space: nowrap; }
+/* Room for the timestamp under very short messages ("Hi", "Ok"), as WhatsApp does. */
+.wa-bubble:has(.wa-time) { min-width: 58px; }
 .wa-list { min-width: 178px; }
 .wa-list-title { font-weight: 600; font-size: 12px; margin-bottom: 4px; }
 .wa-list-opt {
@@ -794,6 +796,79 @@ img {
 .wa-listopt:hover { background: #f3fbf7; }
 .wa-listopt small { color: rgba(0,0,0,.45); font-weight: 400; font-size: 10.5px; }
 .wa-input-live { flex: 1; background: #fff; border: none; border-radius: 18px; padding: 8px 13px; font-size: 12.5px; outline: none; }
+.wa-input-live:disabled { background: #eef0ee; color: #8696a0; }
+/* A document to accept (Terms of Use, Mandate): opens like a drop-down, accept after reading to the end. */
+.wa-doc { width: 88%; background: #fff; border-radius: 8px; box-shadow: 0 1px 1px rgba(0,0,0,.09); overflow: hidden; margin-top: 2px; }
+.wa-doc-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  background: #f3fbf7; border: none; border-bottom: 1px solid rgba(0,0,0,.07);
+  padding: 10px 12px; font: inherit; font-size: 12.5px; font-weight: 700; color: #075e54; cursor: pointer; text-align: left;
+}
+.wa-doc-title { padding: 10px 12px 2px; font-size: 13px; font-weight: 700; color: #111b21; }
+.wa-doc-summary { padding: 4px 12px 10px; font-size: 12px; line-height: 1.5; color: #111b21; white-space: pre-wrap; }
+.wa-doc-line { font-size: 11.5px; color: #54656f; line-height: 1.45; }
+.wa-doc-tick { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #111b21; cursor: pointer; }
+.wa-doc-tick input { width: 16px; height: 16px; accent-color: #00a884; }
+.wa-doc-links { display: flex; justify-content: center; gap: 14px; }
+.chat-panel .wa-doc-title { font-size: 15px; }
+.chat-panel .wa-doc-summary { font-size: 13.5px; }
+.chat-panel .wa-doc-line, .chat-panel .wa-doc-tick { font-size: 13.5px; }
+.wa-doc-chev { transition: transform .15s ease; }
+.wa-doc-chev-open { transform: rotate(180deg); }
+.wa-doc-body { max-height: 240px; overflow-y: auto; padding: 10px 12px; font-size: 12px; line-height: 1.5; color: #111b21; }
+.wa-doc-body p { margin: 2px 0 8px; }
+.wa-doc-intro { color: #54656f; }
+.wa-doc-sec strong { display: block; font-size: 12px; margin-top: 4px; }
+.wa-doc-end { color: #8696a0; font-size: 11px; text-align: center; margin-top: 10px; }
+.wa-doc-actions { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-top: 1px solid rgba(0,0,0,.07); }
+.wa-doc-accept {
+  background: #00a884; color: #fff; border: none; border-radius: 18px; padding: 9px 12px;
+  font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+}
+.wa-doc-accept:disabled { background: #d1d7db; color: #667781; cursor: not-allowed; }
+.wa-doc-other { background: transparent; color: #075e54; border: none; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 4px; }
+.chat-panel .wa-doc-head, .chat-panel .wa-doc-accept, .chat-panel .wa-doc-other { font-size: 14.5px; }
+.chat-panel .wa-doc-body { font-size: 13.5px; max-height: 320px; }
+.chat-panel .wa-doc-sec strong { font-size: 13.5px; }
+.wa-hbtn { margin-left: auto; background: transparent; border: none; color: #fff; font-size: 11.5px; font-weight: 600; opacity: .9; cursor: pointer; padding: 4px 6px; display: inline-flex; align-items: center; }
+.wa-hbtn + .wa-hbtn { margin-left: 2px; }
+.wa-hbtn:hover { opacity: 1; }
+.wa-intro { margin: auto 0 4px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.wa-intro-note { align-self: center; background: #fdf4c5; color: #54656f; font-size: 11.5px; text-align: center; border-radius: 8px; padding: 7px 12px; margin-bottom: 6px; box-shadow: 0 1px 1px rgba(0,0,0,.06); }
+/* Suggested first messages: on the visitor's side, outlined, so they read as "tap to send". */
+.wa-starter {
+  background: rgba(255,255,255,.6); color: #075e54; border: 1.5px dashed #6fae9f; border-radius: 16px;
+  padding: 7px 13px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.wa-starter:hover { background: #dcf8c6; border-style: solid; }
+.chat-panel .wa-starter { font-size: 14.5px; }
+
+/* Floating "Chat with Kiataker" panel */
+.chat-launcher-btn {
+  position: fixed; right: 20px; bottom: 20px; z-index: 60; height: 54px; padding: 0 20px 0 16px;
+  border: none; border-radius: 999px; background: #075e54; color: #fff; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 9px; font: inherit; font-weight: 600; font-size: 15px;
+  box-shadow: 0 14px 34px rgba(7, 94, 84, .38);
+}
+.chat-launcher-btn:hover { background: #0a6e62; }
+.chat-panel-wrap { position: fixed; right: 20px; bottom: 20px; z-index: 70; width: min(400px, calc(100vw - 32px)); height: min(660px, calc(100dvh - 40px)); }
+.chat-panel { height: 100%; display: flex; flex-direction: column; border-radius: 18px; overflow: hidden; background: #e5ddd5; box-shadow: 0 30px 80px rgba(0,0,0,.35); }
+.chat-panel .wa-header { padding: 12px 12px 12px 14px; }
+.chat-panel .wa-avatar { width: 36px; height: 36px; }
+.chat-panel .wa-name { font-size: 16px; }
+.chat-panel .wa-online { font-size: 12px; }
+.chat-panel .wa-bubble, .chat-panel .wa-reply, .chat-panel .wa-listopt { font-size: 14.5px; }
+.chat-panel .wa-time { font-size: 10px; }
+.chat-panel .wa-bubble:has(.wa-time) { min-width: 66px; }
+.chat-panel .wa-intro-note { font-size: 13px; }
+.chat-panel .wa-input { padding: 9px 10px; }
+.chat-panel .wa-input-live { font-size: 16px; padding: 10px 14px; }
+.chat-panel .wa-send { width: 42px; height: 42px; }
+@media (max-width: 560px) {
+  .chat-launcher-btn { right: 16px; bottom: 16px; height: 50px; }
+  .chat-panel-wrap { inset: 0; width: 100%; height: 100dvh; }
+  .chat-panel { border-radius: 0; }
+}
 
 /* ======================================================================
    Mainstack-inspired: floating header, bubble sections, tabs, store badges
@@ -946,3 +1021,24 @@ h2 { letter-spacing: -0.03em; }
   .bld-shell { flex-direction: column; }
   .bld-side { width: 100% !important; max-height: 46vh; border-right: none; border-bottom: 1px solid var(--k-border); }
 }
+
+/* The acceptance screen: one panel over the chat (KO-RUL-25). Accept is pinned at the bottom. */
+.chat-panel, .iphone-screen { position: relative; }
+.wa-sheet { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: #fff; color: #111b21; }
+.wa-sheet-head { display: grid; grid-template-columns: 64px 1fr 40px; align-items: center; gap: 4px; padding: 10px 12px; background: #075e54; color: #fff; }
+.wa-sheet-title { font-size: 14px; text-align: center; line-height: 1.3; }
+.wa-sheet-back, .wa-sheet-close { background: transparent; border: none; color: #fff; font: inherit; font-size: 14px; cursor: pointer; padding: 4px; }
+.wa-sheet-close { justify-self: end; font-size: 20px; line-height: 1; }
+.wa-sheet-back { justify-self: start; }
+.wa-sheet-body { flex: 1; overflow-y: auto; padding: 12px 14px; font-size: 13px; line-height: 1.5; }
+.wa-sheet-body .wa-doc-summary { padding: 0 0 10px; }
+.wa-sheet-link { display: block; margin-top: 10px; background: transparent; border: none; padding: 0; font: inherit; font-size: 13px; font-weight: 600; color: #027eb5; text-decoration: underline; cursor: pointer; text-align: left; }
+.wa-sheet-sec { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 11px 2px; background: transparent; border: none; border-bottom: 1px solid rgba(0,0,0,.07); font: inherit; font-size: 13px; text-align: left; color: #111b21; cursor: pointer; }
+.wa-sheet-foot { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid rgba(0,0,0,.08); background: #fff; }
+.wa-sheet-foot .wa-doc-accept { width: 100%; }
+.chat-panel .wa-sheet-body, .chat-panel .wa-sheet-sec, .chat-panel .wa-sheet-link { font-size: 14px; }
+
+/* One conversation on screen (KO-RUL-26): the line shown where the chat is open elsewhere. */
+.wa-elsewhere { flex: 1; display: grid; place-items: center; align-content: center; gap: 12px; padding: 24px; text-align: center; background: #efeae2; color: #111b21; font-size: 14px; }
+.wa-elsewhere p { margin: 0; }
+@media (max-width: 768px) { body.chat-open .iphone-mock { display: none; } }

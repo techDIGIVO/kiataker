@@ -1,8 +1,9 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { ConversationService, type OutMsg } from "./conversation.service.js";
 import { env } from "../../common/config/env.js";
+import { OutboundService } from "../../common/messaging/outbound.service.js";
 
 interface MetaCredentials {
   phoneNumberId?: string;
@@ -25,11 +26,10 @@ interface ParsedInbound {
  */
 @Injectable()
 export class MetaService {
-  private readonly logger = new Logger("MetaService");
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly conversation: ConversationService,
+    private readonly outbound: OutboundService,
   ) {}
 
   private async credentials(): Promise<MetaCredentials> {
@@ -88,29 +88,12 @@ export class MetaService {
     return { received: true, handled: inbound.length };
   }
 
-  /** Send a single plain-text message through the Cloud API (used by proactive notifications). */
-  async sendText(to: string, text: string): Promise<void> {
-    await this.send(to, [{ type: "text", text }]);
-  }
-
   /** Send replies through the Cloud API (live mode only). The simulator reads the message log. */
   private async send(to: string, messages: OutMsg[]): Promise<void> {
-    const { phoneNumberId, accessToken } = await this.credentials();
-    if (!phoneNumberId || !accessToken) {
-      this.logger.warn("Meta send skipped: credentials not set");
-      return;
-    }
     for (const m of messages) {
-      const payload = this.toCloudPayload(to, m);
-      try {
-        await fetch(`https://graph.facebook.com/v21.0/${phoneNumberId}/messages`, {
-          method: "POST",
-          headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-      } catch (e) {
-        this.logger.error(`Meta send failed: ${(e as Error).message}`);
-      }
+      // Replies answer an inbound message, so they are inside the 24-hour window: no template.
+      // Failures are logged by OutboundService (never the recipient or the body).
+      await this.outbound.postToCloud(this.toCloudPayload(to, m));
     }
   }
 
@@ -118,6 +101,8 @@ export class MetaService {
   private toCloudPayload(to: string, m: OutMsg): Record<string, unknown> {
     const base = { messaging_product: "whatsapp", to };
     if (m.type === "text") return { ...base, type: "text", text: { body: m.text } };
+    // The agent sends a document's text and its buttons separately on WhatsApp; this is a fallback.
+    if (m.type === "document") return { ...base, type: "text", text: { body: m.text.slice(0, 4096) } };
     if (m.type === "buttons") {
       return {
         ...base,
@@ -135,7 +120,8 @@ export class MetaService {
       interactive: {
         type: "list",
         body: { text: m.text },
-        action: { button: m.button.slice(0, 20), sections: [{ rows: m.items.slice(0, 10).map((i) => ({ id: i.id, title: i.title.slice(0, 24), description: i.description?.slice(0, 72) })) }] },
+        // A row title is at most 24 characters; a longer option keeps its full words in the description.
+        action: { button: m.button.slice(0, 20), sections: [{ rows: m.items.slice(0, 10).map((i) => ({ id: i.id, title: i.title.slice(0, 24), description: (i.description ?? (i.title.length > 24 ? i.title : undefined))?.slice(0, 72) })) }] },
       },
     };
   }

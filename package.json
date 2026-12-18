@@ -22,6 +22,7 @@
     "test:int": "turbo run test:int",
     "db:generate": "pnpm --filter @kiataker/db generate",
     "db:migrate": "pnpm --filter @kiataker/db migrate",
+    "db:migrate:deploy": "pnpm --filter @kiataker/db migrate:deploy",
     "db:migrate:check": "pnpm --filter @kiataker/db migrate:check",
     "db:seed": "pnpm --filter @kiataker/db seed",
     "db:reset": "pnpm --filter @kiataker/db reset",

@@ -65,11 +65,11 @@ export class MeService {
 
     const [props, tenancies] = await Promise.all([
       this.prisma.property.findMany({ where: { id: { in: ids } }, orderBy: { createdAt: "desc" } }),
-      this.prisma.tenancy.findMany({ where: { propertyId: { in: ids } }, select: { id: true, propertyId: true, rentConfirmedAt: true } }),
+      this.prisma.tenancy.findMany({ where: { propertyId: { in: ids } }, select: { id: true, propertyId: true, rentPosition: true } }),
     ]);
     const tenancyToProp = new Map(tenancies.map((t) => [t.id, t.propertyId]));
     // TEN-22: a tenancy whose rent basis isn't confirmed contributes no overdue count.
-    const confirmedTenancy = new Set(tenancies.filter((t) => t.rentConfirmedAt != null).map((t) => t.id));
+    const confirmedTenancy = new Set(tenancies.filter((t) => t.rentPosition !== "PENDING").map((t) => t.id));
     const overdue = tenancies.length
       ? await this.prisma.rentCharge.findMany({
           where: { tenancyId: { in: tenancies.map((t) => t.id) }, status: "OVERDUE" },
@@ -118,7 +118,7 @@ export class MeService {
       property: `${t.property.reference} · ${t.property.addressRaw}`,
       tenant: t.participants[0]?.tenantProfile?.name ?? null,
       status: t.status,
-      rentConfirmation: (t.rentConfirmedAt != null ? "confirmed" : "not_confirmed") as "confirmed" | "not_confirmed",
+      rentConfirmation: (t.rentPosition !== "PENDING" ? "confirmed" : "not_confirmed") as "confirmed" | "not_confirmed",
       rentKobo: t.terms[0] ? t.terms[0].rentKobo.toString() : null,
       frequency: t.terms[0]?.frequency ?? null,
       commencementDate: t.commencementDate?.toISOString() ?? null,
@@ -167,7 +167,7 @@ export class MeService {
         property: `${t.property.reference} · ${t.property.addressRaw}`,
         tenant: t.participants[0]?.tenantProfile?.name ?? null,
         status: t.status,
-        rentConfirmation: (t.rentConfirmedAt != null ? "confirmed" : "not_confirmed") as "confirmed" | "not_confirmed",
+        rentConfirmation: (t.rentPosition !== "PENDING" ? "confirmed" : "not_confirmed") as "confirmed" | "not_confirmed",
         rentKobo: t.terms[0] ? t.terms[0].rentKobo.toString() : null,
         frequency: t.terms[0]?.frequency ?? null,
         commencementDate: t.commencementDate?.toISOString() ?? null,

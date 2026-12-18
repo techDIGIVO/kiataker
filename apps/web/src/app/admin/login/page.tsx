@@ -5,8 +5,8 @@ import { apiLogin, setToken } from "@/lib/admin-api";
 import { Logo } from "@/components/brand";
 
 export default function AdminLogin() {
-  const [email, setEmail] = useState("operations@kiataker.ng");
-  const [password, setPassword] = useState("kiataker-dev");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -48,9 +48,6 @@ export default function AdminLogin() {
         <button className="btn btn-primary" type="submit" disabled={busy} style={{ width: "100%" }}>
           {busy ? "Signing in..." : "Sign in"}
         </button>
-        <p style={{ fontSize: 12.5, color: "var(--k-text-muted)", marginTop: 16 }}>
-          Dev accounts: ceo / operations / product / legal / accounts @kiataker.ng, password kiataker-dev
-        </p>
       </form>
     </main>
   );

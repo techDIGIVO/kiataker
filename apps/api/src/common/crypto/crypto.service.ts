@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { scryptSync, randomBytes, timingSafeEqual, createHash, createCipheriv, createDecipheriv } from "node:crypto";
+import { scryptSync, randomBytes, randomInt, timingSafeEqual, createHash, createCipheriv, createDecipheriv } from "node:crypto";
 import { hash as argon2Hash, verify as argon2Verify } from "@node-rs/argon2";
 
 /**
@@ -63,9 +63,9 @@ export class CryptoService {
     return Buffer.concat([decipher.update(Buffer.from(dataHex, "hex")), decipher.final()]).toString("utf8");
   }
 
+  /** One-time verification code from a cryptographically secure source. */
   randomCode(digits = 6): string {
-    const n = Math.floor(Math.random() * 10 ** digits);
-    return n.toString().padStart(digits, "0");
+    return randomInt(0, 10 ** digits).toString().padStart(digits, "0");
   }
 
   /** A high-entropy opaque token (hex) for password resets and similar one-shot links. */

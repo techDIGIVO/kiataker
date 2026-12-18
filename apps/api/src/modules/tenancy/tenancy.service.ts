@@ -14,8 +14,23 @@ import { validate } from "../../common/validation/validate.js";
 import { Forbidden, NotFound, Conflict } from "../../common/errors/domain-errors.js";
 import { IllegalTransitionError } from "@kiataker/domain";
 import { env } from "../../common/config/env.js";
+import { OutboundService, type Delivery } from "../../common/messaging/outbound.service.js";
 
-export type NotifyResult = TenancyDto & { secureTaskToken?: string };
+/** How the tenant was asked to confirm: through a provider, test mode only, or not at all. */
+export type TenantDelivery = Delivery | { status: "no_contact"; channel: null };
+/** `delivery` is the first tenant's (kept for older callers); `deliveries` has one per tenant. */
+export type NotifyResult = TenancyDto & { secureTaskToken?: string; delivery: TenantDelivery; deliveries: { tenant: string; delivery: TenantDelivery }[] };
+
+/** Meta template for the tenant's confirmation request. Its body must match `tenantConfirmText`. */
+export const TENANT_CONFIRM_TEMPLATE = "tenancy_confirm_request";
+const PER: Record<string, string> = { annual: "a year", monthly: "a month", quarterly: "a quarter", biannual: "every six months", weekly: "a week" };
+
+/** The tenant's message. Template body: Hello {{1}}, your landlord has recorded your tenancy on
+ *  Kiataker (rent ₦{{2}} {{3}}). Please check the details and confirm, or tell us what is wrong:
+ *  {{4}} The link expires in 7 days. */
+export function tenantConfirmText(name: string, rentNaira: string, per: string, link: string): string {
+  return `Hello ${name}, your landlord has recorded your tenancy on Kiataker (rent ₦${rentNaira} ${per}). Please check the details and confirm, or tell us what is wrong: ${link} The link expires in 7 days.`;
+}
 
 @Injectable()
 export class TenancyService {
@@ -24,12 +39,13 @@ export class TenancyService {
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
     private readonly crypto: CryptoService,
+    private readonly outbound: OutboundService,
   ) {}
 
-  private derivePhase(commencement: Date, expiry: Date): "FUTURE_DATED" | "CURRENT" | "EXPIRED" {
+  private derivePhase(commencement: Date, expiry: Date | null): "FUTURE_DATED" | "CURRENT" | "EXPIRED" {
     const now = new Date();
     if (commencement > now) return "FUTURE_DATED";
-    if (expiry < now) return "EXPIRED";
+    if (expiry && expiry < now) return "EXPIRED";
     return "CURRENT";
   }
 
@@ -62,7 +78,11 @@ export class TenancyService {
     if (!link) throw new Forbidden("This property is not on your account");
   }
 
-  /** Record an existing tenancy (EXISTING route, GJ-03). Requires the accuracy prompt (TEN-08). */
+  /**
+   * Record a tenancy as the landlord states it (GJ-03): a tenant already living there (EXISTING)
+   * or one agreed who hasn't moved in yet (ORIGINATION), with one tenant or several sharing one
+   * rent. Requires the accuracy statement (TEN-08, TEN-17).
+   */
   async recordExisting(participantId: string, body: unknown): Promise<TenancyDto> {
     const input = validate(RecordExistingTenancySchema, body);
     await this.assertOwnership(participantId, input.propertyId);
@@ -72,7 +92,9 @@ export class TenancyService {
     if (property.state !== "MANAGED") throw new Conflict("The property is not under management");
 
     const commencement = new Date(input.terms.commencementDate);
-    const expiry = new Date(input.terms.expiryDate);
+    const expiry = input.terms.expiryDate ? new Date(input.terms.expiryDate) : null;
+    const tenants = input.tenants ?? (input.tenant ? [input.tenant] : []);
+    const route = input.route ?? "EXISTING";
 
     const tenancy = await this.prisma.$transaction(async (tx) => {
       const occupancy = await tx.occupancy.create({
@@ -82,13 +104,14 @@ export class TenancyService {
         data: {
           occupancyId: occupancy.id,
           propertyId: property.id,
-          route: "EXISTING",
+          route,
           managementState: "MANAGED",
           lifecyclePhase: this.derivePhase(commencement, expiry),
           status: "RECORDED",
           commencementDate: commencement,
           expiryDate: expiry,
           acceptedCommencementSource: "landlord",
+          rentPosition: input.rentPosition ?? null,
           createdBy: participantId,
         },
       });
@@ -104,19 +127,21 @@ export class TenancyService {
           effectiveFrom: commencement,
         },
       });
-      const profile = await tx.tenantProfile.create({
-        data: {
-          name: input.tenant.name,
-          contactPoints: {
-            whatsapp: input.tenant.whatsapp ?? null,
-            email: input.tenant.email ?? null,
+      for (const tenant of tenants) {
+        const profile = await tx.tenantProfile.create({
+          data: {
+            name: tenant.name,
+            contactPoints: {
+              whatsapp: tenant.whatsapp ?? null,
+              email: tenant.email ?? null,
+            },
+            source: "LANDLORD_SUPPLIED",
           },
-          source: "LANDLORD_SUPPLIED",
-        },
-      });
-      await tx.tenancyParticipant.create({
-        data: { tenancyId: t.id, tenantProfileId: profile.id, role: "TENANT" },
-      });
+        });
+        await tx.tenancyParticipant.create({
+          data: { tenancyId: t.id, tenantProfileId: profile.id, role: "TENANT" },
+        });
+      }
       await tx.tenancyAccuracyAcknowledgement.create({
         data: { tenancyId: t.id, landlordId: participantId, copyVersion: 1, channel: "app" },
       });
@@ -124,7 +149,7 @@ export class TenancyService {
         data: {
           propertyId: property.id,
           eventType: "tenancy.recorded",
-          summary: `Existing tenancy recorded for ${input.tenant.name}`,
+          summary: `${route === "EXISTING" ? "Existing tenancy" : "New tenancy, not moved in yet,"} recorded for ${tenants.map((x) => x.name).join(", ")}`,
         },
       });
       await this.outbox.emit(tx, "tenancy.recorded", t.id, { propertyId: property.id });
@@ -202,32 +227,90 @@ export class TenancyService {
   async notify(participantId: string, tenancyId: string): Promise<NotifyResult> {
     const t = await this.prisma.tenancy.findUnique({
       where: { id: tenancyId },
-      include: { participants: { include: { tenantProfile: true } } },
+      include: { participants: { include: { tenantProfile: true } }, terms: { orderBy: { version: "desc" }, take: 1 } },
     });
     if (!t) throw new NotFound("Tenancy not found");
     await this.assertOwnership(participantId, t.propertyId);
 
     const dto = await this.transition(tenancyId, "NOTIFY", participantId, "tenancy.notified");
 
-    // Secure task for the tenant to confirm (7-day expiry, SEC-01..SEC-06).
-    const token = randomBytes(24).toString("hex");
-    const contacts = (t.participants[0]?.tenantProfile.contactPoints ?? {}) as {
-      whatsapp?: string | null;
-      email?: string | null;
-    };
-    const destination = contacts.whatsapp ?? contacts.email ?? tenancyId;
-    await this.prisma.secureTask.create({
-      data: {
-        purpose: "TENANT_CONFIRM",
-        recipientRole: "TENANT",
-        destinationHash: this.crypto.valueHash(destination),
-        subjectRef: `tenancy:${tenancyId}`,
-        tokenHash: this.crypto.valueHash(token),
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-      },
-    });
+    const term = t.terms[0];
+    const rentNaira = term ? (Number(term.rentKobo) / 100).toLocaleString("en-NG") : "0";
+    const per = PER[term?.frequency ?? "annual"] ?? "a year";
 
-    return { ...dto, ...(env.WHATSAPP_ADAPTER === "fake" ? { secureTaskToken: token } : {}) };
+    // Each tenant gets their own secure task (7-day expiry, SEC-01..SEC-06) and their own message,
+    // so each confirms for themselves; several tenants sharing one rent are each asked (TEN-19).
+    // The link goes only to the tenant's own contact, never through the landlord, because the
+    // tenant's confirmation is evidence in its own right (BP-04, BP-19).
+    const deliveries: { tenant: string; delivery: TenantDelivery }[] = [];
+    let firstToken: string | undefined;
+    for (const p of t.participants) {
+      const profile = p.tenantProfile;
+      const contacts = (profile?.contactPoints ?? {}) as { whatsapp?: string | null; email?: string | null };
+      const token = randomBytes(24).toString("hex");
+      firstToken ??= token;
+      await this.prisma.secureTask.create({
+        data: {
+          purpose: "TENANT_CONFIRM",
+          recipientRole: "TENANT",
+          destinationHash: this.crypto.valueHash(contacts.whatsapp ?? contacts.email ?? `${tenancyId}:${profile.id}`),
+          subjectRef: `tenancy:${tenancyId}`,
+          tokenHash: this.crypto.valueHash(token),
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        },
+      });
+      const name = profile?.name ?? "there";
+      const link = `${env.WEB_BASE_URL}/t/${token}`;
+      const text = tenantConfirmText(name, rentNaira, per, link);
+      let delivery: TenantDelivery;
+      if (contacts.whatsapp) {
+        delivery = await this.outbound.whatsapp(contacts.whatsapp, text, { name: TENANT_CONFIRM_TEMPLATE, params: [name, rentNaira, per, link] });
+      } else if (contacts.email) {
+        delivery = await this.outbound.email(contacts.email, "Please confirm your tenancy details", text);
+      } else {
+        delivery = { status: "no_contact", channel: null };
+      }
+      deliveries.push({ tenant: name, delivery });
+    }
+    const delivery: TenantDelivery = deliveries[0]?.delivery ?? { status: "no_contact", channel: null };
+
+    // In test mode nothing reaches the tenant, so on a dev stack the first link is handed back for testing.
+    const exposeToken = delivery.status !== "sent" && env.DEV_TOOLS;
+    return { ...dto, delivery, deliveries, ...(exposeToken && firstToken ? { secureTaskToken: firstToken } : {}) };
+  }
+
+  /**
+   * Update one tenant's contact details from the landlord (KO-TN-16): the old values stay in the
+   * history, and the tenant is notified again with a fresh 7-day link on their new contact. No
+   * Mandate follows, because the tenancy is already on record.
+   */
+  async updateTenantContact(participantId: string, tenancyId: string, tenantProfileId: string, contact: { whatsapp?: string; email?: string }): Promise<TenantDelivery> {
+    const t = await this.prisma.tenancy.findUnique({ where: { id: tenancyId }, include: { participants: { include: { tenantProfile: true } }, terms: { orderBy: { version: "desc" }, take: 1 } } });
+    if (!t) throw new NotFound("Tenancy not found");
+    await this.assertOwnership(participantId, t.propertyId);
+    const p = t.participants.find((x) => x.tenantProfileId === tenantProfileId);
+    if (!p) throw new NotFound("Tenant not found on this tenancy");
+    const old = (p.tenantProfile.contactPoints ?? {}) as { whatsapp?: string | null; email?: string | null; history?: unknown[] };
+    const next = {
+      whatsapp: contact.whatsapp ?? old.whatsapp ?? null,
+      email: contact.email ?? old.email ?? null,
+      history: [...(old.history ?? []), { whatsapp: old.whatsapp ?? null, email: old.email ?? null, replacedAt: new Date().toISOString(), by: participantId }],
+    };
+    await this.prisma.tenantProfile.update({ where: { id: tenantProfileId }, data: { contactPoints: next as object } });
+    const token = randomBytes(24).toString("hex");
+    await this.prisma.secureTask.create({
+      data: { purpose: "TENANT_CONFIRM", recipientRole: "TENANT", destinationHash: this.crypto.valueHash(next.whatsapp ?? next.email ?? tenancyId), subjectRef: `tenancy:${tenancyId}`, tokenHash: this.crypto.valueHash(token), expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) },
+    });
+    const term = t.terms[0];
+    const rentNaira = term ? (Number(term.rentKobo) / 100).toLocaleString("en-NG") : "0";
+    const per = PER[term?.frequency ?? "annual"] ?? "a year";
+    const name = p.tenantProfile.name;
+    const link = `${env.WEB_BASE_URL}/t/${token}`;
+    const text = tenantConfirmText(name, rentNaira, per, link);
+    await this.prisma.propertyTimelineEvent.create({ data: { propertyId: t.propertyId, eventType: "tenancy.contact_updated", summary: `Contact details updated for ${name}; notified again with a fresh link` } });
+    if (contact.whatsapp) return this.outbound.whatsapp(next.whatsapp!, text, { name: TENANT_CONFIRM_TEMPLATE, params: [name, rentNaira, per, link] });
+    if (next.email) return this.outbound.email(next.email, "Please confirm your tenancy details", text);
+    return { status: "no_contact", channel: null };
   }
 
   /**

@@ -320,6 +320,8 @@ model TermsAcceptance {
   ip            String?
   device        String?
   acceptedAt    DateTime @default(now())
+  /// The Acceptance Record generated at the moment of acceptance: landlord, date in words, Lagos time, channel, version, address (and unit and tenants for a Mandate).
+  record        Json?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -436,6 +438,8 @@ model Property {
   operatingState    String?
   qcStatus          QcStatus      @default(NOT_STARTED)
   publicSearchOptIn Boolean       @default(false)
+  /// A unit's particulars as the landlord stated them: building type, unit type code, bedrooms, kitchen and toilet.
+  details           Json?
   managedAt         DateTime?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
@@ -466,6 +470,14 @@ model Building {
   landlordId String
   addressRaw String
   use        String     @default("UNKNOWN") // RESIDENTIAL | COMMERCIAL | MIXED_USE | UNKNOWN
+  /// The address's Property File (Terms of Use accepted): the basis the landlord stated, the LGA and LCDA, and the named buildings at the address with their types.
+  basis             String?
+  authorityEvidence Json?
+  lga               String?
+  lcda              String?
+  details           Json?
+  structures        Json?
+  termsAcceptanceId String?
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
 
@@ -493,11 +505,16 @@ model PropertyParticipant {
   @@index([participantId])
 }
 
+/// A service Mandate (e.g. KIATAKER REALTY LTD for letting). Accepted separately, only when the
+/// landlord requests a service that needs that authority; creating a Property File never makes one.
 model Mandate {
   id             String        @id @default(uuid(7))
   propertyId     String
   organisationId String
   termsVersionId String?
+  service        String? // LETTING | PROPERTY_MANAGEMENT
+  scope          Json? // what the landlord asked for (availability, tenant preference, ...)
+  acceptanceId   String? // the TermsAcceptance that accepted this Mandate's text
   status         MandateStatus @default(PENDING_ACCEPTANCE)
   effectiveFrom  DateTime?
   createdAt      DateTime      @default(now())
@@ -556,9 +573,8 @@ model Tenancy {
   commencementDate         DateTime?
   expiryDate               DateTime?
   acceptedCommencementSource String?
-  // TEN-22: the current period's rent basis is "not confirmed" until the landlord answers the
-  // rent decision. Null = not confirmed (no overdue, no outstanding shown, counted by nothing).
-  rentConfirmedAt          DateTime?
+  /// Rent for the current period, as the landlord confirms it after recording a tenant already living there: PENDING until answered, then PAID, PART or UNPAID (TEN-22).
+  rentPosition             String?
   createdAt                DateTime               @default(now())
   updatedAt                DateTime               @updatedAt
   createdBy                String?
@@ -1061,6 +1077,18 @@ model MessageLog {
   @@index([address])
 }
 
+/// What the onboarding agent has learned about a landlord in conversation (PRD WAF-01, ACC-11):
+/// how they want to be addressed, residence, landlord type, needs. Contact values the landlord
+/// typed (not yet verified) are kept encrypted inside `data`, never in a ContactPoint, so an
+/// unverified number can never claim another person's identity.
+model LandlordProfile {
+  participantId String   @id
+  channel       String // where they onboarded: whatsapp | web
+  data          Json
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
 /// WhatsApp message templates (Meta requires pre-approval for business-initiated messages).
 model WhatsAppTemplate {
   id              String   @id @default(uuid(7))
@@ -1264,7 +1292,7 @@ model WhatsAppNotification {
   participantId String
   templateName  String
   params        Json      @default("[]")
-  status        String    @default("QUEUED") // QUEUED | SENT | DEFERRED | SKIPPED
+  status        String    @default("QUEUED") // QUEUED | SENT | DEFERRED | SKIPPED | FAILED
   reason        String?
   scheduledFor  DateTime?
   sentAt        DateTime?
@@ -1283,8 +1311,11 @@ model RentCharge {
   periodEnd   DateTime
   dueDate     DateTime
   amountKobo  BigInt
-  status      String    @default("DUE") // DUE | OVERDUE | PAID
+  status      String    @default("DUE") // DUE | OVERDUE | PAID | UNCONFIRMED (TEN-22)
   paidAt      DateTime?
+  /// The overdue rent decision is Waiting until this date (Give more time), or for a notice or a reported payment (KO-TN-23).
+  waitUntil   DateTime?
+  waitReason  String? // more_time | notice | payment_reported
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -1392,4 +1423,19 @@ model MediaAsset {
   height     Int?
   createdAt  DateTime @default(now())
   createdBy  String?
+}
+
+/// A field acquisition link (PRD §3.2): staff tag it with the LG or LCDA and channel where they meet
+/// landlords; anyone who starts a chat from it is recorded against that place.
+model AcquisitionLink {
+  id        String   @id @default(uuid(7))
+  code      String   @unique
+  lga       String // LG or LCDA name
+  source    String // cdc | cda | event | field | online | other
+  place     String? // CDA, venue or community, as staff typed it
+  note      String?
+  active    Boolean  @default(true)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

@@ -6,6 +6,7 @@ import { AdminShell, Section, Banner, Empty } from "@/components/admin-ui";
 
 interface Convo {
   address: string;
+  channel?: string;
   lastBody: string;
   lastDirection: string;
   lastAt: string;
@@ -56,7 +57,7 @@ export default function InboxBoard() {
   }
 
   return (
-    <AdminShell active="inbox" title="Support inbox" subtitle="Every WhatsApp conversation (P2). Read a thread and reply as the support team; a reply is logged and sent over the Cloud API when credentials are set.">
+    <AdminShell active="inbox" title="Support inbox" subtitle="Every WhatsApp and website chat conversation. Read a thread and reply as the support team: a WhatsApp reply goes out over the Cloud API when credentials are set; a website-chat reply shows when the visitor's chat next loads.">
       {error && <Banner tone="warn">{error}</Banner>}
       {loading ? (
         <Banner>Loading inbox...</Banner>
@@ -74,7 +75,7 @@ export default function InboxBoard() {
                     style={{ textAlign: "left", padding: "12px 16px", border: "none", borderTop: "1px solid var(--k-border)", background: active === c.address ? "var(--k-surface-muted)" : "transparent", cursor: "pointer" }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                      <strong style={{ fontSize: 14, fontFamily: "var(--k-font-mono)" }}>{c.address}</strong>
+                      <strong style={{ fontSize: 14, fontFamily: "var(--k-font-mono)" }}>{c.channel === "web" ? `Website chat ${c.address.slice(4, 10)}` : c.address}</strong>
                       <span style={{ fontSize: 12, color: "var(--k-text-muted)" }}>{new Date(c.lastAt).toLocaleDateString()}</span>
                     </div>
                     <div style={{ fontSize: 13, color: "var(--k-text-muted)", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>

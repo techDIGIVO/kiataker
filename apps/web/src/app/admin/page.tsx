@@ -27,6 +27,8 @@ interface Landlord {
   status: string;
   properties: number;
   tenancies: number;
+  channel?: string;
+  joinedAt?: string;
 }
 interface Control {
   key: string;
@@ -181,17 +183,19 @@ export default function AdminDashboard() {
             </Table>
           </Section>
 
-          <Section title="Landlords (360)" subtitle="Every onboarded landlord and their portfolio.">
+          <Section title="Landlords (360)" subtitle="Every onboarded landlord and their portfolio. Open one to see what they told the agent, their properties, tenancies and conversations.">
             {landlords.length === 0 ? (
               <Empty>No landlords yet.</Empty>
             ) : (
-              <Table head={["Landlord", "Status", "Properties", "Tenancies"]}>
+              <Table head={["Landlord", "Came in by", "Status", "Properties", "Tenancies", ""]}>
                 {landlords.map((l) => (
                   <tr key={l.id}>
-                    <Td>{l.displayName}</Td>
+                    <Td><a href={`/admin/landlords/${l.id}`} style={{ fontWeight: 600 }}>{l.displayName}</a></Td>
+                    <Td><Tag tone="muted">{l.channel === "web" ? "Website chat" : "WhatsApp"}</Tag></Td>
                     <Td><Tag tone={statusTone(l.status)}>{l.status}</Tag></Td>
                     <Td>{l.properties}</Td>
                     <Td>{l.tenancies}</Td>
+                    <Td><a className="btn btn-outline" style={{ height: 30, fontSize: 12, padding: "0 12px" }} href={`/admin/landlords/${l.id}`}>Open</a></Td>
                   </tr>
                 ))}
               </Table>

@@ -34,7 +34,10 @@ export class StatementService {
 
     const chargedBy = new Map<string, bigint>();
     const outstandingBy = new Map<string, bigint>();
+    const now = new Date();
     for (const c of charges) {
+      if (c.dueDate > now) continue; // a future period is not owed yet
+      if (c.status === "UNCONFIRMED") continue; // the landlord has not said whether it was paid (TEN-22)
       chargedBy.set(c.tenancyId, (chargedBy.get(c.tenancyId) ?? 0n) + c.amountKobo);
       if (c.status !== "PAID") outstandingBy.set(c.tenancyId, (outstandingBy.get(c.tenancyId) ?? 0n) + c.amountKobo);
     }
@@ -49,8 +52,8 @@ export class StatementService {
 
     let tCharged = 0n, tCollected = 0n, tFees = 0n, tNet = 0n, tOutstanding = 0n, notConfirmed = 0;
     const rows = tenancies.map((t) => {
-      // TEN-22: until the landlord confirms the rent basis, show no outstanding figure and no overdue.
-      const confirmed = t.rentConfirmedAt != null;
+      // TEN-22: until the landlord answers the rent position decision (PENDING), show no outstanding figure and no overdue.
+      const confirmed = t.rentPosition !== "PENDING";
       const charged = chargedBy.get(t.id) ?? 0n;
       const collected = collectedBy.get(t.id) ?? 0n;
       const fees = feesBy.get(t.id) ?? 0n;

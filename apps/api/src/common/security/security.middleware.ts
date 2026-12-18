@@ -79,6 +79,8 @@ export function rateLimit(opts: { max: number; authMax: number; windowMs: number
   return (req: Request, res: Response, next: NextFunction): void => {
     const path = req.path || req.url || "";
     if (path === "/v1/health" || path === "/health" || path === "/v1/metrics") return next();
+    // The website chat has its own per-session and per-IP limits (a venue shares one IP).
+    if (path.startsWith("/v1/chat/web/")) return next();
     const ip = req.ip || req.socket?.remoteAddress || "unknown";
     const isAuth = path.startsWith("/v1/auth/");
     const limiter = isAuth ? auth : general;

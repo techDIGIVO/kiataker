@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { CryptoService } from "../../common/crypto/crypto.service.js";
 import { AiService } from "./ai.service.js";
@@ -19,11 +19,20 @@ import { MaintenanceService } from "../maintenance/maintenance.service.js";
 import { PaymentsService } from "../payments/payments.service.js";
 import { DocumentsService } from "../documents/documents.service.js";
 import { env } from "../../common/config/env.js";
+import { readAmount, readContact, normalizePhone, displayPhone } from "./chat-input.util.js";
+import type { NotifyResult } from "../tenancy/tenancy.service.js";
+import { AgentService, type ChatMeta } from "./agent.service.js";
+import type { LegalText } from "@kiataker/contracts";
 
+/** `strict`: a fixed-choice question; only one of its options answers it, nothing typed. */
 export type OutMsg =
   | { type: "text"; text: string }
-  | { type: "buttons"; text: string; buttons: { id: string; title: string }[] }
-  | { type: "list"; text: string; button: string; items: { id: string; title: string; description?: string }[] };
+  | { type: "buttons"; text: string; buttons: { id: string; title: string }[]; strict?: boolean }
+  | { type: "list"; text: string; button: string; items: { id: string; title: string; description?: string }[]; strict?: boolean }
+  | { type: "document"; text: string; doc: LegalCard; buttons: { id: string; title: string }[] };
+
+/** What the chat's acceptance card shows; the full text is fetched by kind (GET chat/web/document/:kind). */
+export type LegalCard = Pick<LegalText, "kind" | "title" | "version" | "company" | "summary" | "acceptLine"> & { privacy: string | null };
 
 interface Inbound {
   text?: string;
@@ -36,8 +45,15 @@ interface Inbound {
  * commands as the app. The AI converses; it never decides (BP-11, SECU-13). Signing, payee
  * changes and higher-risk approvals hand off to a secure page (not built into this flow yet).
  */
+/** Website chat sessions are addressed "web:<session id>"; everything else is a WhatsApp number. */
+export function channelOf(address: string): "whatsapp" | "web" {
+  return address.startsWith("web:") ? "web" : "whatsapp";
+}
+
 @Injectable()
 export class ConversationService {
+  private readonly logger = new Logger("ConversationService");
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
@@ -58,16 +74,38 @@ export class ConversationService {
     private readonly maintenance: MaintenanceService,
     private readonly payments: PaymentsService,
     private readonly documents: DocumentsService,
+    private readonly agent: AgentService,
   ) {}
 
-  async handle(address: string, input: Inbound): Promise<{ messages: OutMsg[] }> {
-    await this.log(address, "in", input.text ?? `[${input.replyId}]`);
+  /**
+   * Handle one inbound message. `address` is the WhatsApp number, or "web:<session id>" for the
+   * chat on the website. With a Claude key configured the conversational agent answers; without
+   * one, the deterministic guided flows below do.
+   */
+  async handle(address: string, input: Inbound, meta: ChatMeta = {}): Promise<{ messages: OutMsg[] }> {
+    // A quick-reply tap ("qr:<title>") is the same as typing its title.
+    if (input.replyId?.startsWith("qr:") && !input.text) input = { text: input.replyId.slice(3) };
+    // A tapped option is logged as the option's words (WhatsApp sends only its id).
+    const tapped = input.replyId?.startsWith("ch:") && !input.text ? await this.agent.choiceLabel(channelOf(address), address, input.replyId) : undefined;
+    await this.log(address, "in", tapped ?? input.text ?? `[${input.replyId}]`);
+    // A field link's code in the first WhatsApp message ("ref: AB12CD") tags where we met them.
+    const ref = /\bref[:\s]+([A-Z0-9]{6})\b/i.exec(input.text ?? "");
+    if (ref) await this.agent.tagAcquisition(channelOf(address), address, ref[1]!);
 
     // The whole channel fails closed behind its control (BP-08). Nothing runs when it's off.
     if (!(await this.controls.isEnabled("channel.whatsapp"))) {
       const text = "Kiataker on WhatsApp is temporarily unavailable. Please try again shortly.";
       await this.log(address, "out", text);
       return { messages: [{ type: "text", text }] };
+    }
+
+    if (await this.agent.config()) {
+      try {
+        return this.finish(address, await this.agent.reply(channelOf(address), address, input, meta));
+      } catch (e) {
+        this.logger.error(`Agent failed: ${(e as Error).message}`);
+        return this.finish(address, [{ type: "text", text: "Sorry, I'm having a little trouble replying right now. Please send that again in a moment." }]);
+      }
     }
 
     const { participant, isNew } = await this.resolveParticipant(address);
@@ -188,7 +226,7 @@ export class ConversationService {
       if (session.step === "use") {
         const use = reply.startsWith("use:") ? reply.slice(4) : this.ai.extractBuildingUse(text);
         if (!use) return [{ type: "text", text: "Please choose residential, commercial or mixed use." }];
-        const prop = await this.properties.create(participantId, { addressRaw: data.addressRaw, buildingUse: use, acceptMandate: true });
+        const prop = await this.properties.create(participantId, { addressRaw: data.addressRaw, buildingUse: use });
         await this.setSession(address, participantId, null, null, {});
         return [
           { type: "text", text: `✅ Property File created (${prop.reference}). Management has started. You're all set.` },
@@ -208,17 +246,30 @@ export class ConversationService {
       if (session.step === "tenant") {
         if (!text) return [{ type: "text", text: "Please send the tenant's name." }];
         data.tenantName = text;
+        await this.setSession(address, participantId, "record_tenancy", "contact", data);
+        return [{ type: "text", text: `What is ${text}'s WhatsApp number? I'll message them to confirm the details. For example 0803 123 4567. If they don't use WhatsApp, send their email address instead.` }];
+      }
+      if (session.step === "contact") {
+        const contact = readContact(text);
+        if (!contact) return [{ type: "text", text: "Please send the tenant's WhatsApp number, for example 0803 123 4567, or their email address." }];
+        if ("whatsapp" in contact && contact.whatsapp === normalizePhone(address)) {
+          return [{ type: "text", text: "That's your own number. Please send the tenant's WhatsApp number, so they can confirm the details themselves." }];
+        }
+        data.tenantWhatsapp = "whatsapp" in contact ? contact.whatsapp : "";
+        data.tenantEmail = "email" in contact ? contact.email : "";
         await this.setSession(address, participantId, "record_tenancy", "rent", data);
-        return [{ type: "text", text: "What is the annual rent? Send the amount in naira, for example 1500000." }];
+        return [{ type: "text", text: "What is the annual rent? Send the amount in naira, for example 1500000 or 1.5m." }];
       }
       if (session.step === "rent") {
-        const naira = Number(text.replace(/[^0-9]/g, ""));
-        if (!naira) return [{ type: "text", text: "Please send the rent amount in figures, for example 1500000." }];
+        const amount = readAmount(text);
+        if ("problem" in amount) return [{ type: "text", text: amount.problem }];
+        const naira = amount.naira;
         data.rentKobo = String(naira * 100);
         await this.setSession(address, participantId, "record_tenancy", "confirm", data);
+        const reach = data.tenantWhatsapp ? `on WhatsApp at ${displayPhone(data.tenantWhatsapp)}` : `by email at ${data.tenantEmail}`;
         return [{
           type: "buttons",
-          text: `Please check: tenant ${data.tenantName}, annual rent ₦${naira.toLocaleString()}. Kiataker records this as you state it, then asks the tenant to confirm. Shall I record it?`,
+          text: `Please check: tenant ${data.tenantName}, annual rent ₦${naira.toLocaleString("en-NG")}. Kiataker records this as you state it, then asks the tenant ${reach} to confirm. Shall I record it?`,
           buttons: [
             { id: "confirm", title: "Yes, record it" },
             { id: "cancel", title: "Cancel" },
@@ -235,16 +286,17 @@ export class ConversationService {
         expiry.setFullYear(expiry.getFullYear() + 1);
         const tenancy = await this.tenancies.recordExisting(participantId, {
           propertyId: data.propertyId,
-          tenant: { name: data.tenantName },
+          tenant: {
+            name: data.tenantName,
+            ...(data.tenantWhatsapp ? { whatsapp: data.tenantWhatsapp } : {}),
+            ...(data.tenantEmail ? { email: data.tenantEmail } : {}),
+          },
           terms: { rentKobo: data.rentKobo, frequency: "annual", commencementDate: now.toISOString(), expiryDate: expiry.toISOString() },
           accuracyAcknowledged: true,
         });
-        await this.tenancies.notify(participantId, tenancy.id);
+        const out = await this.tenancies.notify(participantId, tenancy.id);
         await this.setSession(address, participantId, null, null, {});
-        return [
-          { type: "text", text: `✅ Tenancy recorded for ${data.tenantName}. I've notified the tenant on WhatsApp to confirm the details. I'll let you know when they respond.` },
-          this.menu(),
-        ];
+        return [{ type: "text", text: this.tenantAskedText(data.tenantName, out.delivery, out.secureTaskToken) }, this.menu()];
       }
     }
 
@@ -280,7 +332,7 @@ export class ConversationService {
         }
         const out = await this.notices.instruct(participantId, { tenancyId: data.tenancyId, templateVersionId: data.templateVersionId });
         await this.setSession(address, participantId, null, null, {});
-        const link = `${env.WEB_BASE_URL}/t/${out.secureTaskToken ?? ""}`;
+        const link = `${env.WEB_BASE_URL}/t/${out.secureTaskToken}`;
         return [
           { type: "text", text: `Notice prepared. To authorise it, open this secure link and approve:\n\n${link}\n\nOnce you approve, I'll dispatch it and record delivery. If electronic delivery is not confirmed, ask me for physical service.` },
           this.menu(),
@@ -412,11 +464,12 @@ export class ConversationService {
         if (!text) return [{ type: "text", text: "Please send the tenant's name." }];
         data.tenantName = text;
         await this.setSession(address, participantId, "new_tenancy", "rent", data);
-        return [{ type: "text", text: "What is the annual rent? Send the amount in naira, for example 1500000." }];
+        return [{ type: "text", text: "What is the annual rent? Send the amount in naira, for example 1500000 or 1.5m." }];
       }
       if (session.step === "rent") {
-        const naira = Number(text.replace(/[^0-9]/g, ""));
-        if (!naira) return [{ type: "text", text: "Please send the rent amount in figures, for example 1500000." }];
+        const amount = readAmount(text);
+        if ("problem" in amount) return [{ type: "text", text: amount.problem }];
+        const naira = amount.naira;
         data.rentKobo = String(naira * 100);
         await this.setSession(address, participantId, "new_tenancy", "confirm", data);
         return [{
@@ -537,8 +590,10 @@ export class ConversationService {
         return [this.menu()];
       }
       if (session.step === "deduct_amount") {
-        const naira = Number(text.replace(/[^0-9]/g, ""));
-        if (!naira) return this.showCloseout(address, participantId, data.closeoutId, data);
+        if (text.trim() === "0") return this.showCloseout(address, participantId, data.closeoutId, data);
+        const amount = readAmount(text, { min: 1 });
+        if ("problem" in amount) return [{ type: "text", text: `${amount.problem} Send 0 to go back.` }];
+        const naira = amount.naira;
         await this.closeout.addDeduction(participantId, data.closeoutId, { reason: "Deduction", amountKobo: String(naira * 100) });
         return this.showCloseout(address, participantId, data.closeoutId, data);
       }
@@ -992,6 +1047,24 @@ export class ConversationService {
     return [{ type: "text", text: lines.join("\n") }, this.menu()];
   }
 
+  /** What to tell the landlord after asking the tenant to confirm: exactly what happened, no more. */
+  private tenantAskedText(name: string, delivery: NotifyResult["delivery"], token?: string): string {
+    const recorded = `✅ Tenancy recorded for ${name}.`;
+    const after = 'If they dispute anything, it will appear under "What needs my decision".';
+    if (delivery.status === "sent") {
+      const via = delivery.channel === "email" ? "an email" : "a WhatsApp message";
+      return `${recorded} I've sent ${name} ${via} asking them to confirm the details. ${after}`;
+    }
+    if (delivery.status === "test_mode") {
+      const link = token ? `\n\nTest mode link for the tenant: ${env.WEB_BASE_URL}/t/${token}` : "";
+      return `${recorded} Messaging is in test mode, so nothing was sent to ${name}.${link}`;
+    }
+    if (delivery.status === "failed") {
+      return `${recorded} I couldn't send ${name} the confirmation request just now. Choose "Talk to a person" and our team will help.`;
+    }
+    return `${recorded} There's no WhatsApp number or email for ${name}, so I couldn't ask them to confirm.`;
+  }
+
   private menu(): OutMsg {
     return {
       type: "list",
@@ -1029,6 +1102,7 @@ export class ConversationService {
   }
 
   private async resolveParticipant(address: string): Promise<{ participant: { id: string; displayName: string }; isNew: boolean }> {
+    if (channelOf(address) === "web") return this.resolveWebParticipant(address);
     const valueHash = this.crypto.valueHash(address);
     const contact = await this.prisma.contactPoint.findUnique({ where: { channel_valueHash: { channel: "WHATSAPP", valueHash } }, include: { participant: true } });
     if (contact) return { participant: contact.participant, isNew: false };
@@ -1036,35 +1110,50 @@ export class ConversationService {
     const participant = await this.prisma.$transaction(async (tx) => {
       const p = await tx.participant.create({ data: { displayName: "Landlord", kind: "LANDLORD", status: "ACTIVE", phoneVerified: true } });
       await tx.contactPoint.create({ data: { participantId: p.id, channel: "WHATSAPP", valueHash, valueEncrypted: this.crypto.encrypt(address), verifiedAt: new Date(), primary: true } });
-      // Combined acceptance of Terms, Mandate and Privacy (ACC-02).
-      const docs = await tx.termsDocument.findMany({ include: { versions: { orderBy: { version: "desc" }, take: 1 } } });
-      const acc = await tx.termsAcceptance.create({ data: { participantId: p.id, channel: "whatsapp" } });
-      for (const d of docs) for (const v of d.versions) await tx.termsAcceptanceVersion.create({ data: { acceptanceId: acc.id, termsVersionId: v.id } });
       return p;
     });
     return { participant, isNew: true };
   }
 
+  /** A website visitor: the browser session is the identity; no contact point is claimed. */
+  private async resolveWebParticipant(address: string): Promise<{ participant: { id: string; displayName: string }; isNew: boolean }> {
+    const session = await this.prisma.conversationSession.findUnique({ where: { channel_address: { channel: "web", address } } });
+    if (session?.participantId) {
+      const existing = await this.prisma.participant.findUnique({ where: { id: session.participantId } });
+      if (existing) return { participant: existing, isNew: false };
+    }
+    const participant = await this.prisma.$transaction(async (tx) => {
+      const p = await tx.participant.create({ data: { displayName: "Landlord", kind: "LANDLORD", status: "ACTIVE" } });
+      await tx.landlordProfile.create({ data: { participantId: p.id, channel: "web", data: {} } });
+      return p;
+    });
+    await this.setSession(address, participant.id, null, null, {});
+    return { participant, isNew: true };
+  }
+
   private async loadSession(address: string, participantId: string) {
-    const existing = await this.prisma.conversationSession.findUnique({ where: { channel_address: { channel: "whatsapp", address } } });
+    const channel = channelOf(address);
+    const existing = await this.prisma.conversationSession.findUnique({ where: { channel_address: { channel, address } } });
     if (existing) return existing;
-    return this.prisma.conversationSession.create({ data: { channel: "whatsapp", address, participantId } });
+    return this.prisma.conversationSession.create({ data: { channel, address, participantId } });
   }
 
   private async setSession(address: string, participantId: string, flow: string | null, step: string | null, data: any) {
+    const channel = channelOf(address);
     await this.prisma.conversationSession.upsert({
-      where: { channel_address: { channel: "whatsapp", address } },
+      where: { channel_address: { channel, address } },
       update: { flow, step, data, participantId, resumableUntil: new Date(Date.now() + 24 * 60 * 60 * 1000) },
-      create: { channel: "whatsapp", address, participantId, flow, step, data },
+      create: { channel, address, participantId, flow, step, data },
     });
   }
 
-  private async log(address: string, direction: "in" | "out", body: string) {
-    await this.prisma.messageLog.create({ data: { channel: "whatsapp", address, direction, body } });
+  /** Options and documents are kept with the message, so a reloaded chat can show them again. */
+  private async log(address: string, direction: "in" | "out", body: string, payload?: OutMsg) {
+    await this.prisma.messageLog.create({ data: { channel: channelOf(address), address, direction, body, ...(payload && payload.type !== "text" ? { payload: payload as object } : {}) } });
   }
 
   private async finish(address: string, messages: OutMsg[]): Promise<{ messages: OutMsg[] }> {
-    for (const m of messages) await this.log(address, "out", m.text);
+    for (const m of messages) await this.log(address, "out", m.text, m);
     return { messages };
   }
 }

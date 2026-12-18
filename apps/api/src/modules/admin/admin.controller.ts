@@ -55,6 +55,62 @@ export class AdminController {
     return this.admin.landlords();
   }
 
+  /** Every property, newest first, with its kind, landlord, occupancy and current tenant. */
+  @Get("board/properties")
+  properties() {
+    return this.admin.propertiesBoard();
+  }
+
+  /** Landlord 360: what they told the agent, their contacts, properties, tenancies and chats. */
+  @Get("landlords/:id")
+  landlord(@Param("id") id: string) {
+    return this.admin.landlord(id);
+  }
+
+  /** Where the team met this landlord: LG or LCDA, channel and place. */
+  @Put("landlords/:id/acquisition")
+  setLandlordAcquisition(@CurrentUser() user: RequestUser, @Param("id") id: string, @Body() body: { lga?: string; source?: string; place?: string }) {
+    return this.admin.setLandlordAcquisition(user.sub, id, body ?? {});
+  }
+
+  /** Field links: one per LG or LCDA and meeting, each with its own chat link and QR code. */
+  /** Today's event: while it is on, Kiana welcomes people to it and asks about their CDA. */
+  @Put("acquisition/event")
+  setEvent(@CurrentUser() user: RequestUser, @Body() body: { active?: boolean; title?: string; lga?: string; cda?: string }) {
+    return this.admin.setEvent(user.sub, body ?? {});
+  }
+
+  /** Get a tenant: the communities covered, and the addresses waiting to be placed (KO-GT-02). */
+  @Get("letting/coverage")
+  lettingCoverage() {
+    return this.admin.lettingCoverage();
+  }
+
+  @Put("letting/coverage")
+  setLettingCoverage(@CurrentUser() user: RequestUser, @Body() body: { communities?: string[] }) {
+    return this.admin.setLettingCoverage(user.sub, body ?? {});
+  }
+
+  @Put("addresses/:reference/community")
+  placeAddress(@CurrentUser() user: RequestUser, @Param("reference") reference: string, @Body() body: { community?: string }) {
+    return this.admin.placeAddress(user.sub, reference, body ?? {});
+  }
+
+  @Get("acquisition/links")
+  acquisitionLinks() {
+    return this.admin.acquisitionLinks();
+  }
+
+  @Post("acquisition/links")
+  createAcquisitionLink(@CurrentUser() user: RequestUser, @Body() body: { lga?: string; source?: string; place?: string; note?: string }) {
+    return this.admin.createAcquisitionLink(user.sub, body ?? {});
+  }
+
+  @Put("acquisition/links/:id")
+  setAcquisitionLinkActive(@Param("id") id: string, @Body() body: { active?: boolean }) {
+    return this.admin.setAcquisitionLinkActive(id, body?.active !== false);
+  }
+
   @Get("centres/operations/queue")
   operationsQueue() {
     return this.admin.operationsQueue();

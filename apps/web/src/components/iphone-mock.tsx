@@ -17,7 +17,7 @@ const SCRIPT: Msg[] = [
   { side: "out", text: "Add a property", time: "9:41" },
   { side: "in", text: "Great. Send me the property address.", time: "9:41" },
   { side: "out", text: "12 Admiralty Way, Lekki Phase 1", time: "9:42" },
-  { side: "in", text: "Is it residential, commercial or mixed use?", time: "9:42" },
+  { side: "in", text: "Is it used as a home or for business?", time: "9:42" },
   { side: "out", text: "Residential", time: "9:42" },
   { side: "in", text: "✅ Property File created. Management has started. You're all set.", time: "9:42" },
 ];
@@ -59,7 +59,7 @@ export function IphoneMock() {
   }, [count, typing]);
 
   return (
-    <div className="iphone" aria-label="Kiataker on WhatsApp">
+    <div className="iphone iphone-mock" aria-label="Kiataker on WhatsApp">
       <div className="iphone-btn iphone-btn-silence" />
       <div className="iphone-btn iphone-btn-vol1" />
       <div className="iphone-btn iphone-btn-vol2" />
