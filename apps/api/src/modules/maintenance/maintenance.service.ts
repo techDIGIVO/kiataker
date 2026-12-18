@@ -3,6 +3,7 @@ import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { OutboxService } from "../../common/outbox/outbox.service.js";
 import { AuditService } from "../../common/audit/audit.service.js";
 import { ScopeService } from "../scope/scope.service.js";
+import { IdempotencyService } from "../../common/idempotency/idempotency.service.js";
 import { Forbidden, NotFound, Conflict } from "../../common/errors/domain-errors.js";
 
 /**
@@ -17,6 +18,7 @@ export class MaintenanceService {
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
     private readonly scope: ScopeService,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
   private async ownsProperty(participantId: string, propertyId: string): Promise<void> {
@@ -24,22 +26,30 @@ export class MaintenanceService {
     if (!link) throw new Forbidden("This property is not on your account");
   }
 
-  async report(participantId: string, input: { propertyId: string; tenancyId?: string; category: string; description: string; urgency?: string; evidenceRef?: string }) {
+  async report(
+    participantId: string,
+    input: { propertyId: string; tenancyId?: string; category: string; description: string; urgency?: string; evidenceRef?: string },
+    idempotencyKey?: string,
+  ) {
     await this.ownsProperty(participantId, input.propertyId);
     // Maintenance coordination must be in the property's scope of management (SOM-01, GJ-20).
     if (!(await this.scope.inScope(input.propertyId, "maintenance"))) {
       throw new Conflict("Maintenance coordination is not in this property's scope of management");
     }
-    const issue = await this.prisma.$transaction(async (tx) => {
-      const i = await tx.maintenanceIssue.create({
-        data: { propertyId: input.propertyId, tenancyId: input.tenancyId, category: input.category, description: input.description, urgency: input.urgency ?? "NORMAL", reportedBy: participantId, evidenceRef: input.evidenceRef },
+    // Idempotent: an offline capture that syncs twice (same key) never doubles the issue.
+    const { result } = await this.idempotency.run(idempotencyKey, participantId, this.idempotency.hashRequest(input), async () => {
+      const issue = await this.prisma.$transaction(async (tx) => {
+        const i = await tx.maintenanceIssue.create({
+          data: { propertyId: input.propertyId, tenancyId: input.tenancyId, category: input.category, description: input.description, urgency: input.urgency ?? "NORMAL", reportedBy: participantId, evidenceRef: input.evidenceRef },
+        });
+        await tx.propertyTimelineEvent.create({ data: { propertyId: input.propertyId, eventType: "issue.reported", summary: `Issue reported: ${input.category}` } });
+        await this.outbox.emit(tx, "issue.reported", i.id, { category: input.category });
+        await this.audit.record(tx, { actor: participantId, action: "issue.report", objectRef: `issue:${i.id}` });
+        return i;
       });
-      await tx.propertyTimelineEvent.create({ data: { propertyId: input.propertyId, eventType: "issue.reported", summary: `Issue reported: ${input.category}` } });
-      await this.outbox.emit(tx, "issue.reported", i.id, { category: input.category });
-      await this.audit.record(tx, { actor: participantId, action: "issue.report", objectRef: `issue:${i.id}` });
-      return i;
+      return this.toIssueDto(issue);
     });
-    return this.toIssueDto(issue);
+    return result;
   }
 
   async getIssue(participantId: string, issueId: string) {

@@ -37,6 +37,24 @@ export class AuthController {
     return this.auth.refresh(body.refreshToken);
   }
 
+  @Public()
+  @Post("auth/logout")
+  logout(@Body() body: { refreshToken: string }) {
+    return this.auth.logout(body.refreshToken);
+  }
+
+  @Public()
+  @Post("auth/password/forgot")
+  forgotPassword(@Body() body: unknown) {
+    return this.auth.forgotPassword(body);
+  }
+
+  @Public()
+  @Post("auth/password/reset")
+  resetPassword(@Body() body: unknown) {
+    return this.auth.resetPassword(body);
+  }
+
   @Get("auth/me")
   me(@CurrentUser() user: RequestUser) {
     return this.auth.me(user.sub);
@@ -45,5 +63,10 @@ export class AuthController {
   @Post("account/agreements")
   acceptTerms(@CurrentUser() user: RequestUser, @Body() body: unknown) {
     return this.auth.acceptTerms(user.sub, body);
+  }
+
+  @Post("account/password")
+  setPassword(@CurrentUser() user: RequestUser, @Body() body: unknown) {
+    return this.auth.setPassword(user.sub, body);
   }
 }

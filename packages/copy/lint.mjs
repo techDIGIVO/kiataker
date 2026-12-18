@@ -70,9 +70,47 @@ function walk(dir) {
 }
 scanDirs.forEach(walk);
 
+// 3. Mobile app is a landlord surface (PRD WEB-10 / KO-ROL-01): its shipped copy must obey the
+// same universal bans. Scan rendered lines for every "all"-surface rule, skipping pure-comment
+// lines and test files. The two rules whose words also occur as code identifiers (work-order's
+// "job"/"jobs", "bid") are left to the registry, so this stays false-positive free.
+const mobileRules = bannedRules.filter(
+  (r) => r.surfaces === "all" && r.id !== "work-order" && r.id !== "bid",
+);
+const mobileDirs = ["apps/mobile/app", "apps/mobile/src"].map((d) => resolve(repoRoot, d));
+const codeExts = new Set([".ts", ".tsx"]);
+const isCommentLine = (line) => {
+  const t = line.trimStart();
+  return t.startsWith("//") || t.startsWith("*") || t.startsWith("/*");
+};
+function walkMobile(dir) {
+  if (!existsSync(dir)) return;
+  for (const name of readdirSync(dir)) {
+    if (name === "node_modules" || name.startsWith(".")) continue;
+    const p = resolve(dir, name);
+    const st = statSync(p);
+    if (st.isDirectory()) walkMobile(p);
+    else if (codeExts.has(extname(name)) && !name.includes(".test.")) {
+      readFileSync(p, "utf8")
+        .split("\n")
+        .forEach((line, i) => {
+          if (isCommentLine(line)) return;
+          for (const rule of mobileRules) {
+            if (rule.pattern.test(line)) {
+              violations.push(`${p}:${i + 1}: [${rule.id}] → use: ${rule.use}`);
+            }
+          }
+        });
+    }
+  }
+}
+mobileDirs.forEach(walkMobile);
+
 if (violations.length) {
   console.error(`✗ copy lint: ${violations.length} violation(s)\n`);
   violations.forEach((v) => console.error("  " + v));
   process.exit(1);
 }
-console.log(`✔ copy lint: ${entries.length} registry entries clean, no banned terms.`);
+console.log(
+  `✔ copy lint: ${entries.length} registry entries clean, web + mobile copy free of banned terms.`,
+);

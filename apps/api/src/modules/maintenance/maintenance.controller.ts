@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Param, Post, UseGuards } from "@nestjs/common";
 import { MaintenanceService } from "./maintenance.service.js";
 import { StaffGuard } from "../admin/staff.guard.js";
 import { CurrentUser, type RequestUser } from "../../common/auth/current-user.decorator.js";
@@ -9,8 +9,12 @@ export class MaintenanceController {
   constructor(private readonly maintenance: MaintenanceService) {}
 
   @Post("issues")
-  report(@CurrentUser() user: RequestUser, @Body() body: { propertyId: string; tenancyId?: string; category: string; description: string; urgency?: string; evidenceRef?: string }) {
-    return this.maintenance.report(user.sub, body);
+  report(
+    @CurrentUser() user: RequestUser,
+    @Body() body: { propertyId: string; tenancyId?: string; category: string; description: string; urgency?: string; evidenceRef?: string },
+    @Headers("idempotency-key") idempotencyKey?: string,
+  ) {
+    return this.maintenance.report(user.sub, body, idempotencyKey);
   }
 
   @Get("issues/:id")

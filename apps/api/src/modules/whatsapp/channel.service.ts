@@ -2,6 +2,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { CryptoService } from "../../common/crypto/crypto.service.js";
 import { OutboundService } from "../../common/messaging/outbound.service.js";
+import { PushService } from "../push/push.service.js";
 import { AuditService } from "../../common/audit/audit.service.js";
 import { NotFound, Conflict } from "../../common/errors/domain-errors.js";
 
@@ -25,6 +26,7 @@ export class ChannelService {
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
     private readonly outbound: OutboundService,
+    private readonly push: PushService,
     private readonly audit: AuditService,
   ) {}
 
@@ -174,6 +176,8 @@ export class ChannelService {
   /** Render the template, log the outbound message, and (in live mode) send it as that template. */
   private async deliver(notificationId: string, templateName: string, body: string, participantId: string, params: string[]): Promise<void> {
     const text = body.replace(/\{\{(\d+)\}\}/g, (_m, i) => params[Number(i) - 1] ?? "");
+    // Also push to the landlord's mobile devices (fail-closed behind channel.push; never blocks WhatsApp).
+    await this.push.notifyParticipant(participantId, "Kiataker", "You have a new update. Open Kiataker to see it.").catch((e) => this.logger.warn(`Push failed: ${(e as Error).message}`));
     const address = await this.resolveAddress(participantId);
     if (!address) {
       this.logger.warn(`No WhatsApp address for participant ${participantId}; notification not delivered`);

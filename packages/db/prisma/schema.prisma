@@ -204,6 +204,11 @@ model Participant {
   emailVerified Boolean           @default(false)
   phoneVerified Boolean           @default(false)
   passwordHash  String?
+  failedLoginAttempts Int          @default(0)
+  lockedUntil   DateTime?
+  // ACT-07: last time a batched "decision_waiting" push went out, so non-critical alerts
+  // are throttled to at most once every 24h. Critical decisions bypass this.
+  lastDecisionPushAt DateTime?
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
   createdBy     String?
@@ -216,6 +221,22 @@ model Participant {
   propertyLinks     PropertyParticipant[]
   notificationPrefs NotificationPreference[]
   pushDevices       PushDevice[]
+  passwordResetTokens PasswordResetToken[]
+}
+
+/** Single-use password reset tokens (SI-APP-04). Only the hash is stored. */
+model PasswordResetToken {
+  id            String    @id @default(uuid(7))
+  participantId String
+  tokenHash     String
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  participant Participant @relation(fields: [participantId], references: [id])
+
+  @@index([participantId])
+  @@index([tokenHash])
 }
 
 model ContactPoint {

@@ -26,6 +26,9 @@ export const ActionSchema = z.object({
   propertyScope: z.string().nullable(),
   dueTime: z.string().nullable(),
   deepLink: z.string(),
+  /** ACT-14 / WA-05: "secure" items (signing, payee/bank, notice approval, close-out, legal)
+   * carry a higher-risk review; the app frames them as a secure approval. */
+  riskClass: z.enum(["standard", "secure"]),
 });
 export type Action = z.infer<typeof ActionSchema>;
 

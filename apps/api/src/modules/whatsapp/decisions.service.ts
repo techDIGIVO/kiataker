@@ -2,6 +2,12 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/commo
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { CryptoService } from "../../common/crypto/crypto.service.js";
 import { OutboundService } from "../../common/messaging/outbound.service.js";
+import { NotFound, Conflict } from "../../common/errors/domain-errors.js";
+import { env } from "../../common/config/env.js";
+import type { MeDecision, SettleDecision, SettleDecisionResult } from "@kiataker/contracts";
+import { RentService } from "../rent/rent.service.js";
+import { NoticesService } from "../notices/notices.service.js";
+import { PushService } from "../push/push.service.js";
 
 /** The landlord's account layers, always in this order (KO-RUL-05). */
 export const LAYERS = ["Dashboard", "Properties", "Tenancies", "Maintenance", "Notices & Agreements", "Condition Checks", "Requests", "Information"] as const;
@@ -130,6 +136,9 @@ export class DecisionService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
     private readonly outbound: OutboundService,
+    private readonly rent: RentService,
+    private readonly notices: NoticesService,
+    private readonly push: PushService,
   ) {}
 
   onModuleInit(): void {
@@ -194,6 +203,111 @@ export class DecisionService implements OnModuleInit, OnModuleDestroy {
     return reported && c && c.periodStart <= t.createdAt
       ? `Rent for ${where} was due on ${ddmmyyyy(c.dueDate)}. ${naira(c.amountKobo)} is outstanding, as you told us. What would you like to do?`
       : `Rent for ${where} was due on ${ddmmyyyy(c?.dueDate ?? new Date())}. ${naira(c?.amountKobo ?? 0n)} has not been received through Kiataker. What would you like to do?`;
+  }
+
+  /** The buttons that settle each kind of decision, as the chat shows them (agent-choices). */
+  private static readonly OPTIONS: Record<Decision["kind"], { id: string; label: string }[]> = {
+    RENT_POSITION: [{ id: "PAID", label: "Paid in full" }, { id: "PART", label: "Part paid" }, { id: "UNPAID", label: "Not paid" }],
+    OVERDUE_RENT: [{ id: "confirm_payment", label: "Confirm payment" }, { id: "issue_notice", label: "Issue a notice" }, { id: "more_time", label: "Give more time" }],
+    WORKS_DONE: [{ id: "confirm", label: "Confirm" }, { id: "not_yet", label: "Not yet" }],
+  };
+
+  private async rentKobo(tenancyId: string): Promise<bigint | null> {
+    const term = await this.prisma.tenancyTerm.findFirst({ where: { tenancyId }, orderBy: { version: "desc" } });
+    return term?.rentKobo ?? null;
+  }
+
+  /** The open decisions for the app (ACT-14): the chat's question and buttons for each. */
+  async forApp(participantId: string): Promise<MeDecision[]> {
+    const items = await this.open(participantId);
+    return Promise.all(
+      items.map(async (d) => ({
+        key: d.key,
+        kind: d.kind,
+        layer: d.layer,
+        priority: d.priority,
+        due: d.due.toISOString(),
+        title: d.title,
+        question: await this.question(d),
+        options: DecisionService.OPTIONS[d.kind],
+        rentKobo: d.kind === "RENT_POSITION" && d.tenancyId ? ((await this.rentKobo(d.tenancyId))?.toString() ?? null) : null,
+      })),
+    );
+  }
+
+  /**
+   * Settle a decision from the app, through the same commands as the chat's buttons. Only a
+   * decision open for this landlord can be settled, so nobody can act on another landlord's record.
+   */
+  async settle(participantId: string, key: string, input: SettleDecision): Promise<SettleDecisionResult> {
+    const d = (await this.open(participantId)).find((x) => x.key === key);
+    if (!d) throw new NotFound("That decision is no longer waiting");
+    if (!DecisionService.OPTIONS[d.kind].some((o) => o.id === input.choice)) throw new Conflict("That option doesn't fit this decision");
+    const done = (message: string, secureUrl: string | null = null) => ({ message, secureUrl });
+
+    if (d.kind === "WORKS_DONE") {
+      if (input.choice !== "confirm") return done("Thank you. It stays open until the works are done.");
+      const m = await this.prisma.mandate.findUniqueOrThrow({ where: { id: d.mandateId! }, include: { property: true } });
+      await this.prisma.mandate.update({ where: { id: m.id }, data: { scope: { ...((m.scope as Record<string, unknown>) ?? {}), worksDone: true, worksDoneAt: new Date().toISOString() } as object } });
+      await this.openCase(participantId, `Works done: agree a day for the pre-listing inspection of ${m.property.unit ?? m.property.addressRaw}`);
+      return done("Thank you. Our team will contact you to agree a day for the inspector's visit.");
+    }
+
+    if (d.kind === "RENT_POSITION") {
+      if (input.choice === "PAID" || input.choice === "UNPAID") {
+        await this.rent.confirmRentPosition(participantId, d.tenancyId, input.choice);
+        return done(input.choice === "PAID"
+          ? "Thank you. We've recorded the rent for this period as paid before Kiataker, as reported by you."
+          : "Thank you. We've recorded the rent for this period as outstanding, as reported by you. What to do about it is now a decision.");
+      }
+      const rent = await this.rentKobo(d.tenancyId);
+      const paid = input.amountNaira !== undefined ? BigInt(Math.round(input.amountNaira)) * 100n : 0n;
+      if (!rent || paid <= 0n || paid > rent) throw new Conflict(`Enter how much was paid: more than ₦0 and no more than the rent${rent ? `, ${naira(rent)}` : ""}.`);
+      if (paid === rent) {
+        await this.rent.confirmRentPosition(participantId, d.tenancyId, "PAID");
+        return done(`${naira(rent)} is the full rent for this period. We've recorded it as paid before Kiataker, as reported by you.`);
+      }
+      await this.rent.confirmRentPosition(participantId, d.tenancyId, "PART", rent - paid);
+      return done(`Thank you. We've recorded ${naira(paid)} paid before Kiataker, as reported by you, and ${naira(rent - paid)} outstanding for this period.`);
+    }
+
+    // Overdue rent.
+    const chargeId = d.chargeId!;
+    if (input.choice === "more_time") {
+      const until = await this.giveMoreTime(chargeId);
+      return done(`Thank you. We'll ask you again on ${ddmmyyyy(until)}, unless the rent is paid first.`);
+    }
+    if (input.choice === "confirm_payment") {
+      const amount = input.amountNaira !== undefined ? BigInt(Math.round(input.amountNaira)) * 100n : 0n;
+      const paidOn = input.paidOn ? new Date(`${input.paidOn}T00:00:00Z`) : null;
+      if (amount <= 0n) throw new Conflict("Enter the amount you received.");
+      if (!paidOn || Number.isNaN(paidOn.getTime()) || paidOn > new Date()) throw new Conflict("Enter the date you received it. It can't be in the future.");
+      await this.reportPayment(participantId, chargeId, amount, paidOn);
+      return done("Thank you. We've recorded it as reported by you. Our team will check it before it counts as paid.");
+    }
+    // Issue a notice: the app has already shown that a notice costs ₦1,000, paid by the landlord.
+    const template = (await this.notices.listTemplates()).find((t) => /rent arrears/i.test(t.name));
+    if (!template) {
+      await this.waitForNotice(chargeId);
+      await this.openCase(participantId, `Prepare a Rent Arrears Demand for the overdue rent on ${d.title.replace(/^Rent overdue for /, "")}`);
+      return done("That notice can't be issued here yet. Our team will contact you about it.");
+    }
+    const out = await this.notices.instruct(participantId, { tenancyId: d.tenancyId, templateVersionId: template.templateVersionId });
+    await this.waitForNotice(chargeId);
+    return done(`Thank you. We're preparing the ${template.name}. You'll approve it on a secure page before it's issued.`, `${env.WEB_BASE_URL}/t/${out.secureTaskToken}`);
+  }
+
+  /** Open a case for our team (the admin inbox), from the chat or the app. */
+  async openCase(participantId: string, reason: string): Promise<void> {
+    const profile = await this.prisma.landlordProfile.findUnique({ where: { participantId } });
+    const data = (profile?.data as Record<string, unknown> | null) ?? {};
+    const handoffs = Array.isArray(data.handoffs) ? (data.handoffs as unknown[]) : [];
+    const entry = { at: new Date().toISOString(), reason: reason.slice(0, 300) };
+    await this.prisma.landlordProfile.upsert({
+      where: { participantId },
+      update: { data: { ...data, handoffs: [...handoffs, entry] } as object },
+      create: { participantId, channel: "app", data: { handoffs: [entry] } },
+    });
   }
 
   /** Give more time: the item waits 7 days (`rent.overdueReviewDays`) unless a payment closes it first (KO-FW-115). */
@@ -276,6 +390,8 @@ export class DecisionService implements OnModuleInit, OnModuleDestroy {
       const text = `Hello ${first}, you have ${items.length} thing(s) waiting for your decision on Kiataker.`;
       const whatsapp = contacts.find((c) => c.channel === "WHATSAPP");
       if (whatsapp) await this.outbound.whatsapp(this.crypto.decrypt(whatsapp.valueEncrypted), text, { name: "decision_waiting", params: [first, String(items.length)] });
+      // The app gets the same alert, with nothing about any tenant, amount or arrears (ACT-07).
+      await this.push.notifyParticipant(participantId, "A decision is waiting", "Open Kiataker to review it.", { type: "decision_waiting", route: "/" }).catch(() => undefined);
       if (data.emailVerifiedAt && typeof data.email === "string") await this.outbound.email(this.crypto.decrypt(data.email), "A decision is waiting on Kiataker", `${text}\n\nOpen your chat with Kiataker and reply MENU to see it.`);
       await this.prisma.landlordProfile.update({ where: { participantId }, data: { data: { ...data, decisionAlert: { at: now.toISOString(), keys: items.map((i) => i.key) } } as object } });
       sent++;

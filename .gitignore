@@ -36,6 +36,8 @@ verify-report.html
 # Release artifacts
 *.zip
 release/
+.demo-api.log
+.local-logs/
 
 # Product requirements document (local reference only, not for the repo)
 Kiataker_PRD*.pdf

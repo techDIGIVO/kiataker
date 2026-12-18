@@ -123,6 +123,42 @@ export class NdpaService {
     };
   }
 
+  /**
+   * Self-service account deletion for the signed-in person (App Store Guideline 5.1.1(v); NDPA
+   * right to erasure). The session already proves identity, so there is no secure link and no
+   * control gate — a person can always delete their own account. Records a fulfilled erasure
+   * request for the compliance trail, then anonymises. Idempotent if already erased.
+   */
+  async eraseSelf(participantId: string) {
+    const subject = await this.prisma.participant.findUnique({ where: { id: participantId } });
+    if (!subject) throw new NotFound("We could not find your account");
+    const result = await this.performErasure(participantId);
+    const reference = `KT-DSR-${randomBytes(4).toString("hex").toUpperCase()}`;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.dataSubjectRequest.create({
+        data: {
+          reference,
+          kind: "ERASURE",
+          subjectId: participantId,
+          subjectName: subject.displayName,
+          status: "FULFILLED",
+          raisedBy: participantId,
+          verifiedAt: new Date(),
+          fulfilledAt: new Date(),
+          package: result as object,
+        },
+      });
+      await this.outbox.emit(tx, "account.deleted", participantId, { reference, channel: "app" });
+      await this.audit.record(tx, {
+        actor: participantId,
+        action: "account.delete",
+        objectRef: `participant:${participantId}`,
+        after: { reference, channel: "app" },
+      });
+    });
+    return { reference, ...result };
+  }
+
   /** Anonymise the person, keeping only what a legal basis requires. Idempotent on an erased person. */
   private async performErasure(subjectId: string) {
     const subject = await this.prisma.participant.findUnique({ where: { id: subjectId }, include: { contactPoints: true } });

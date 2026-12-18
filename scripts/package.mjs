@@ -14,7 +14,16 @@ const zip = resolve(out, `kiataker-${stamp}.zip`);
 
 console.log("Packaging Kiataker for handover...");
 execSync(
-  `zip -r -q "${zip}" . -x "node_modules/*" -x "**/node_modules/*" -x ".git/*" -x ".turbo/*" -x "**/.next/*" -x "**/dist/*" -x "release/*" -x ".env.local"`,
+  [
+    `zip -r -q "${zip}" .`,
+    `-x "node_modules/*" -x "**/node_modules/*"`,
+    `-x ".git/*" -x ".turbo/*" -x "**/.turbo/*"`,
+    `-x "**/.next/*" -x "**/dist/*" -x "**/.expo/*"`,
+    `-x "apps/mobile/ios/*" -x "apps/mobile/android/*"`,
+    `-x "release/*" -x "**/*.log"`,
+    `-x ".env.local" -x "**/.env.local" -x "**/.env.*.local"`,
+    `-x "**/.DS_Store" -x "apps/mobile/play-service-account.json"`,
+  ].join(" "),
   { cwd: root, stdio: "inherit" },
 );
 console.log(`✔ Wrote ${zip}`);

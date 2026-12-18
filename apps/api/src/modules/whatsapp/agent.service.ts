@@ -2043,6 +2043,19 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
       where: { participantId },
       data: { data: { ...rest, email: this.crypto.encrypt(email), emailHash: this.crypto.valueHash(email), emailVerifiedAt: new Date().toISOString(), emailDeclined: false } as object },
     });
+    // The confirmed email is also how they sign in to the Kiataker app (an email contact point).
+    const hash = this.crypto.valueHash(email);
+    const held = await this.prisma.contactPoint.findUnique({ where: { channel_valueHash: { channel: "EMAIL", valueHash: hash } } });
+    if (!held || held.participantId === participantId) {
+      await this.prisma.$transaction([
+        this.prisma.contactPoint.deleteMany({ where: { participantId, channel: "EMAIL", valueHash: { not: hash } } }),
+        this.prisma.contactPoint.upsert({
+          where: { channel_valueHash: { channel: "EMAIL", valueHash: hash } },
+          update: { verifiedAt: new Date() },
+          create: { participantId, channel: "EMAIL", valueHash: hash, valueEncrypted: this.crypto.encrypt(email), verifiedAt: new Date() },
+        }),
+      ]);
+    }
     return { ok: true, say: `Thank you. ${email} is confirmed.` };
   }
 
@@ -2183,14 +2196,7 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
   /** Hand off to support. A visitor who is not a landlord (a tenant, a provider) gets no account. */
   private async requestHuman(participantId: string | null, channel: ChatChannel, reason: string) {
     this.logger.log(`Support handoff requested (${channel})`);
-    if (!participantId) return { handedOff: true, note: "The support team sees this conversation in the admin inbox" };
-    const current = await this.profile(participantId);
-    const handoffs = Array.isArray(current.handoffs) ? (current.handoffs as unknown[]) : [];
-    await this.prisma.landlordProfile.upsert({
-      where: { participantId },
-      update: { data: { ...current, handoffs: [...handoffs, { at: new Date().toISOString(), reason: reason.slice(0, 300) }] } as object },
-      create: { participantId, channel, data: { handoffs: [{ at: new Date().toISOString(), reason: reason.slice(0, 300) }] } },
-    });
+    if (participantId) await this.decisions.openCase(participantId, reason);
     return { handedOff: true, note: "The support team sees this conversation in the admin inbox" };
   }
 

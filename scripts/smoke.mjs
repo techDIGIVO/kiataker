@@ -1070,6 +1070,27 @@ async function main() {
   ok("the statement sums charged across tenancies", BigInt(stmt.json.totals.chargedKobo) >= 0n && stmt.json.totals.tenancies >= 1);
   const stmtMe = await call("GET", "/statements/me", undefined, token);
   ok("a landlord gets their own statement", stmtMe.json.landlord && typeof stmtMe.json.totals.outstandingKobo === "string");
+
+  // Phase 6: landlord self-service reads for the mobile app (scoped to the signed-in landlord).
+  const myProps = await call("GET", "/me/properties", undefined, token);
+  ok("a landlord lists their own properties", Array.isArray(myProps.json) && myProps.json.length >= 1 && typeof myProps.json[0].use === "string" && typeof myProps.json[0].tenancies === "number");
+  const myTens = await call("GET", "/me/tenancies", undefined, token);
+  ok("a landlord lists their own tenancies", Array.isArray(myTens.json) && myTens.json.length >= 1 && "status" in myTens.json[0]);
+  const myProp = await call("GET", `/me/properties/${myProps.json[0].id}`, undefined, token);
+  ok("a landlord opens one property with tenancies + timeline", myProp.json.id === myProps.json[0].id && Array.isArray(myProp.json.tenancies) && Array.isArray(myProp.json.timeline));
+  const otherProp = await call("GET", "/me/properties/00000000-0000-0000-0000-000000000000", undefined, token);
+  ok("a landlord cannot open a property that is not theirs", otherProp.status === 404);
+  const myDocs = await call("GET", "/me/documents", undefined, token);
+  ok("a landlord lists their own documents", Array.isArray(myDocs.json));
+  const myNotices = await call("GET", "/me/notices", undefined, token);
+  ok("a landlord lists their own notices", Array.isArray(myNotices.json));
+  // Phase 6: push device registration for the mobile app.
+  const pushReg = await call("POST", "/me/push-devices", { token: "ExponentPushToken[smoke-test-xyz]", platform: "ios" }, token);
+  ok("a landlord registers a push device", Boolean(pushReg.json.token) && pushReg.json.platform === "ios");
+  const pushList = await call("GET", "/me/push-devices", undefined, token);
+  ok("the registered push device is listed", Array.isArray(pushList.json) && pushList.json.length >= 1);
+  const pushDel = await call("DELETE", `/me/push-devices/${encodeURIComponent("ExponentPushToken[smoke-test-xyz]")}`, undefined, token);
+  ok("a landlord unregisters a push device", pushDel.json.ok === true);
   const stmtChat = await chat(waFrom, { replyId: "my_statement" });
   ok("the statement is available over WhatsApp", chatText(stmtChat.messages).includes("Your statement"));
 

@@ -5,10 +5,22 @@ import { CryptoService } from "./crypto.service.js";
 describe("CryptoService", () => {
   const crypto = new CryptoService();
 
-  it("hashes and verifies a password", () => {
-    const hash = crypto.hashPassword("kiataker-dev");
-    expect(crypto.verifyPassword("kiataker-dev", hash)).toBe(true);
-    expect(crypto.verifyPassword("wrong", hash)).toBe(false);
+  it("hashes a password with Argon2id and verifies it", async () => {
+    const hash = await crypto.hashPassword("kiataker-dev");
+    expect(hash.startsWith("$argon2")).toBe(true);
+    expect(await crypto.verifyPassword("kiataker-dev", hash)).toBe(true);
+    expect(await crypto.verifyPassword("wrong", hash)).toBe(false);
+    expect(crypto.needsRehash(hash)).toBe(false);
+  });
+
+  it("still verifies a legacy scrypt hash and flags it for rehash", async () => {
+    // Format matches the seed: scrypt:<saltHex>:<hashHex>.
+    const { scryptSync, randomBytes } = await import("node:crypto");
+    const salt = randomBytes(16);
+    const legacy = `scrypt:${salt.toString("hex")}:${scryptSync("legacy-pw", salt, 64).toString("hex")}`;
+    expect(await crypto.verifyPassword("legacy-pw", legacy)).toBe(true);
+    expect(await crypto.verifyPassword("nope", legacy)).toBe(false);
+    expect(crypto.needsRehash(legacy)).toBe(true);
   });
 
   it("encrypts and decrypts a value round-trip", () => {
