@@ -19,7 +19,7 @@ export class StatementService {
     const links = await this.prisma.propertyParticipant.findMany({ where: { participantId: landlordId } });
     const propertyIds = links.map((l) => l.propertyId);
     if (propertyIds.length === 0) {
-      return { landlord: landlord.displayName, generatedAt: new Date().toISOString(), totals: { properties: 0, tenancies: 0, chargedKobo: "0", collectedKobo: "0", feesKobo: "0", netToLandlordKobo: "0", outstandingKobo: "0" }, tenancies: [] };
+      return { landlord: landlord.displayName, generatedAt: new Date().toISOString(), totals: { properties: 0, tenancies: 0, tenanciesNotConfirmed: 0, chargedKobo: "0", collectedKobo: "0", feesKobo: "0", netToLandlordKobo: "0", outstandingKobo: "0" }, tenancies: [] };
     }
 
     const tenancies = await this.prisma.tenancy.findMany({
@@ -47,19 +47,23 @@ export class StatementService {
       netBy.set(p.tenancyId, (netBy.get(p.tenancyId) ?? 0n) + p.netKobo);
     }
 
-    let tCharged = 0n, tCollected = 0n, tFees = 0n, tNet = 0n, tOutstanding = 0n;
+    let tCharged = 0n, tCollected = 0n, tFees = 0n, tNet = 0n, tOutstanding = 0n, notConfirmed = 0;
     const rows = tenancies.map((t) => {
+      // TEN-22: until the landlord confirms the rent basis, show no outstanding figure and no overdue.
+      const confirmed = t.rentConfirmedAt != null;
       const charged = chargedBy.get(t.id) ?? 0n;
       const collected = collectedBy.get(t.id) ?? 0n;
       const fees = feesBy.get(t.id) ?? 0n;
       const net = netBy.get(t.id) ?? 0n;
-      const outstanding = outstandingBy.get(t.id) ?? 0n;
+      const outstanding = confirmed ? (outstandingBy.get(t.id) ?? 0n) : 0n;
       tCharged += charged; tCollected += collected; tFees += fees; tNet += net; tOutstanding += outstanding;
+      if (!confirmed) notConfirmed += 1;
       return {
         tenancyId: t.id,
         property: `${t.property.reference} · ${t.property.addressRaw}`,
         tenant: t.participants[0]?.tenantProfile?.name ?? null,
         status: t.status,
+        rentConfirmation: confirmed ? "confirmed" : "not_confirmed",
         chargedKobo: charged.toString(),
         collectedKobo: collected.toString(),
         feesKobo: fees.toString(),
@@ -74,6 +78,7 @@ export class StatementService {
       totals: {
         properties: propertyIds.length,
         tenancies: tenancies.length,
+        tenanciesNotConfirmed: notConfirmed,
         chargedKobo: tCharged.toString(),
         collectedKobo: tCollected.toString(),
         feesKobo: tFees.toString(),

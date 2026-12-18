@@ -8,6 +8,7 @@ import {
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { OutboxService } from "../../common/outbox/outbox.service.js";
 import { AuditService } from "../../common/audit/audit.service.js";
+import { PushService } from "../push/push.service.js";
 import { NotFound, Conflict } from "../../common/errors/domain-errors.js";
 
 const OPEN_STATUSES: ActionStatus[] = [
@@ -29,6 +30,7 @@ export class ActionService {
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
+    private readonly push: PushService,
   ) {}
 
   /** Catch the projection up from the outbox (the Phase 1 poller runs this on a timer). */
@@ -69,7 +71,43 @@ export class ActionService {
           data: { actionId: action.id, status: "AVAILABLE", sourceEventId: ev.id },
         });
       });
+      // ACT-07: bring the landlord back with a decision_waiting push.
+      if (assigneeRef) await this.notifyDecisionWaiting(assigneeRef, rule.priority);
     }
+  }
+
+  /**
+   * ACT-07: a "decision_waiting" push. Content is deliberately generic — no tenant, amount or
+   * arrears in the alert. Critical decisions notify immediately; everything else is batched to
+   * at most once every 24h per landlord.
+   */
+  private async notifyDecisionWaiting(participantId: string, priority: string): Promise<void> {
+    const critical = priority === "CRITICAL";
+    const participant = await this.prisma.participant.findUnique({ where: { id: participantId } });
+    if (!participant) return;
+    if (!critical) {
+      const last = participant.lastDecisionPushAt;
+      if (last && Date.now() - last.getTime() < 24 * 60 * 60 * 1000) return; // within the batch window
+    }
+    const title = critical ? "Something urgent needs you" : "A decision is waiting";
+    const body = "Open Kiataker to review what needs you.";
+    const { sent } = await this.push.notifyParticipant(participantId, title, body, {
+      type: "decision_waiting",
+      route: "/",
+    });
+    // Only move the batch window when a non-critical alert actually went out.
+    if (!critical && sent > 0) {
+      await this.prisma.participant.update({
+        where: { id: participantId },
+        data: { lastDecisionPushAt: new Date() },
+      });
+    }
+  }
+
+  /** ACT-14 / WA-05: which decisions open a higher-risk secure review. */
+  private riskClassFor(type: string): "standard" | "secure" {
+    const secure = ["notice.", "document.sign", "mandate.", "payee", "bank", "closeout", "close_out", "legal", "quote.over"];
+    return secure.some((p) => type.includes(p)) ? "secure" : "standard";
   }
 
   private async resolveScope(
@@ -118,7 +156,9 @@ export class ActionService {
       status: a.status,
       propertyScope: a.propertyScope,
       dueTime: a.dueTime ? a.dueTime.toISOString() : null,
-      deepLink: `/tenancies/${a.sourceRecordRef}`,
+      // Route the landlord to the record that holds the decision (the app resolves this to a screen).
+      deepLink: a.propertyScope ? `/property/${a.propertyScope}` : `/tenancies/${a.sourceRecordRef}`,
+      riskClass: this.riskClassFor(a.type),
     };
   }
 

@@ -34,7 +34,11 @@ async function bootstrap() {
   // Serve uploaded CMS media at /uploads/<file>.
   app.useStaticAssets(UPLOADS_DIR, { prefix: "/uploads/" });
   app.useGlobalFilters(new AllExceptionsFilter(app.get(ErrorReporter)));
-  app.enableCors({ origin: [env.WEB_BASE_URL], credentials: true });
+  // Production is locked to the web origin; in development also allow the Expo
+  // web dev server (the landlord mobile app running in a browser for testing).
+  const corsOrigins = [env.WEB_BASE_URL];
+  if (!isProduction) corsOrigins.push("http://localhost:8081", "http://localhost:19006");
+  app.enableCors({ origin: corsOrigins, credentials: true });
   await app.listen(env.API_PORT);
   Logger.log(`Kiataker API on http://localhost:${env.API_PORT}/v1 (health: /v1/health)`, "Bootstrap");
 }

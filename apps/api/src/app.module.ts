@@ -28,6 +28,8 @@ import { TemplatesModule } from "./modules/templates/templates.module.js";
 import { InformationModule } from "./modules/information/information.module.js";
 import { QmsModule } from "./modules/qms/qms.module.js";
 import { TeamModule } from "./modules/team/team.module.js";
+import { MeModule } from "./modules/me/me.module.js";
+import { PushModule } from "./modules/push/push.module.js";
 
 @Module({
   imports: [
@@ -58,6 +60,8 @@ import { TeamModule } from "./modules/team/team.module.js";
     InformationModule,
     QmsModule,
     TeamModule,
+    MeModule,
+    PushModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: JwtAuthGuard }],
 })

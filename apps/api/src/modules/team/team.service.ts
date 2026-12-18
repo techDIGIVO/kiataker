@@ -68,8 +68,9 @@ export class TeamService {
     const centre = await this.prisma.commandCentre.findUnique({ where: { key: input.centreKey } });
     if (!centre) throw new NotFound("Command centre not found");
 
+    const passwordHash = await this.crypto.hashPassword(input.password);
     const staff = await this.prisma.$transaction(async (tx) => {
-      const p = await tx.participant.create({ data: { displayName: input.displayName.trim(), kind: "STAFF", status: "ACTIVE", emailVerified: true, passwordHash: this.crypto.hashPassword(input.password), createdBy: actorId } });
+      const p = await tx.participant.create({ data: { displayName: input.displayName.trim(), kind: "STAFF", status: "ACTIVE", emailVerified: true, passwordHash, createdBy: actorId } });
       await tx.contactPoint.create({ data: { participantId: p.id, channel: "EMAIL", valueHash, valueEncrypted: this.crypto.encrypt(input.email.trim()), verifiedAt: new Date(), primary: true } });
       const seat = (await tx.seat.findFirst({ where: { commandCentreId: centre.id, role: input.role } })) ?? (await tx.seat.create({ data: { commandCentreId: centre.id, role: input.role } }));
       await tx.seatAssignment.create({ data: { seatId: seat.id, participantId: p.id } });

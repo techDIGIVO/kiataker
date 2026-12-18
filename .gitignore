@@ -36,3 +36,5 @@ verify-report.html
 # Release artifacts
 *.zip
 release/
+.demo-api.log
+.local-logs/

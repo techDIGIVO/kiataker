@@ -2,6 +2,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { CryptoService } from "../../common/crypto/crypto.service.js";
 import { MetaService } from "./meta.service.js";
+import { PushService } from "../push/push.service.js";
 import { AuditService } from "../../common/audit/audit.service.js";
 import { NotFound, Conflict } from "../../common/errors/domain-errors.js";
 import { env } from "../../common/config/env.js";
@@ -26,6 +27,7 @@ export class ChannelService {
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
     private readonly meta: MetaService,
+    private readonly push: PushService,
     private readonly audit: AuditService,
   ) {}
 
@@ -179,6 +181,8 @@ export class ChannelService {
     } else {
       this.logger.warn(`No WhatsApp address for participant ${participantId}; notification not delivered`);
     }
+    // Also push to the landlord's mobile devices (fail-closed behind channel.push; never blocks WhatsApp).
+    await this.push.notifyParticipant(participantId, "Kiataker", text);
     await this.prisma.whatsAppNotification.update({ where: { id: notificationId }, data: { status: "SENT", sentAt: new Date() } });
   }
 

@@ -18,9 +18,10 @@ import { ConditionModule } from "../condition/condition.module.js";
 import { ScopeModule } from "../scope/scope.module.js";
 import { NdpaModule } from "../ndpa/ndpa.module.js";
 import { InformationModule } from "../information/information.module.js";
+import { PushModule } from "../push/push.module.js";
 
 @Module({
-  imports: [PropertyModule, TenancyModule, ActionModule, NoticesModule, MaintenanceModule, PaymentsModule, DocumentsModule, ConditionModule, ScopeModule, NdpaModule, InformationModule],
+  imports: [PropertyModule, TenancyModule, ActionModule, NoticesModule, MaintenanceModule, PaymentsModule, DocumentsModule, ConditionModule, ScopeModule, NdpaModule, InformationModule, PushModule],
   controllers: [WhatsAppController, AiAdminController, ChannelAdminController],
   providers: [ConversationService, MetaService, ChannelService, AiService, IntegrationsService],
 })

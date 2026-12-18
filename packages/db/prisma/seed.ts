@@ -102,6 +102,7 @@ async function main() {
     { key: "store_badges", risk: "LOW", enabled: false },
     { key: "mobile_app", risk: "LOW", enabled: false },
     { key: "compliance.ndpa", risk: "MEDIUM", enabled: true },
+    { key: "channel.push", risk: "MEDIUM", enabled: true },
   ];
   for (const ctrl of controls) {
     await prisma.platformControl.upsert({

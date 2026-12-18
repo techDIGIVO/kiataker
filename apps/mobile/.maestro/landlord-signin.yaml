@@ -1,0 +1,31 @@
+## End-to-end: a landlord signs in with WhatsApp OTP, lands on Decisions, and signs
+## out. Runs against a dev build pointed at the local API (fake OTP adapter returns
+## a dev code that the verify screen prefills). Seeded Day-0 landlord: Adaeze Okafor.
+appId: ng.kiataker.app
+name: Landlord sign-in -> decision -> sign-out
+---
+- launchApp:
+    clearState: true
+
+# --- Sign-in screen (WhatsApp is the default channel) ---
+- assertVisible: "Welcome back"
+- tapOn:
+    id: "signin-phone"
+- eraseText
+- inputText: "+2348030000001"
+- tapOn: "Send my code"
+
+# --- Verify screen (dev build prefills the code from the fake adapter) ---
+- assertVisible: "Enter your code"
+- tapOn: "Verify and continue"
+
+# --- Decisions (home) ---
+- assertVisible: "Decisions today"
+
+# --- Account tab, then sign out ---
+- tapOn: "Me"
+- assertVisible: "Sign out"
+- tapOn: "Sign out"
+
+# --- Back at the sign-in screen ---
+- assertVisible: "Welcome back"
