@@ -22,7 +22,7 @@ export default function ResetPassword() {
 
   async function onReset() {
     setError("");
-    if (token.trim().length < 16) return setError("Paste the reset link or code from your email.");
+    if (token.replace(/[\s-]/g, "").length < 10) return setError("Type the 10-character code from your email.");
     if (next.length < 8) return setError("Your new password is at least 8 characters.");
     if (next !== confirm) return setError("The two passwords don't match.");
     setBusy(true);
@@ -56,7 +56,7 @@ export default function ResetPassword() {
                 style={[styles.input, { color: c.ink }]}
                 value={token}
                 onChangeText={setToken}
-                placeholder="Reset code from your email"
+                placeholder="Code from your email, e.g. K7Q2M-9XDP4"
                 placeholderTextColor={c.ink3}
                 autoCapitalize="none"
                 autoCorrect={false}

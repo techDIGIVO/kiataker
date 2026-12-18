@@ -6,13 +6,13 @@ import { enqueue, flushOutbox, getOutbox, type OutboxItem } from "./outbox";
 // factory may only reference variables prefixed `mock`.)
 const mockReport = jest.fn();
 jest.mock("../api/endpoints", () => ({
-  issuesApi: { report: (...args: unknown[]) => mockReport(...args) },
+  reportsApi: { report: (...args: unknown[]) => mockReport(...args) },
 }));
 
 const item = (over: Partial<OutboxItem> = {}): OutboxItem => ({
   id: "key-1",
   createdAt: Date.now(),
-  input: { propertyId: "p1", category: "Plumbing", description: "leak", urgency: "NORMAL" },
+  input: { propertyId: "p1", category: "Repair needed", description: "leak" },
   propertyLabel: "12 Offline Way",
   ...over,
 });

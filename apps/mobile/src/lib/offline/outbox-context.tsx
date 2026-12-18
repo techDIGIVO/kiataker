@@ -9,15 +9,15 @@ import { AppState } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../api/client";
-import type { ReportIssueInput } from "../api/endpoints";
-import { issuesApi } from "../api/endpoints";
+import type { ReportInput } from "../api/endpoints";
+import { reportsApi } from "../api/endpoints";
 import { enqueue, flushOutbox, getOutbox, type OutboxItem } from "./outbox";
 
 interface OutboxValue {
   pending: OutboxItem[];
   online: boolean;
   /** Send now when online; queue when offline. Throws on a client rejection (4xx). */
-  submit: (input: ReportIssueInput, propertyLabel: string) => Promise<{ queued: boolean }>;
+  submit: (input: ReportInput, propertyLabel: string) => Promise<{ queued: boolean }>;
   flush: () => Promise<void>;
 }
 
@@ -70,7 +70,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     async (input, propertyLabel) => {
       const id = newKey();
       try {
-        await issuesApi.report(input, id);
+        await reportsApi.report(input, id);
         qc.invalidateQueries({ queryKey: ["me"] });
         return { queued: false };
       } catch (e) {

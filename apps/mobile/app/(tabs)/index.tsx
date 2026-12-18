@@ -1,40 +1,37 @@
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
-import { actionsApi, authApi, type ActionTab } from "@/lib/api/endpoints";
+import type { MeDecision } from "@kiataker/contracts";
+import { decisionsApi } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/client";
-import type { Action } from "@kiataker/contracts";
+import { fmtNaira } from "@/lib/format";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useTheme } from "@/theme/theme-context";
 import { font, gradient, radius, type ToneName } from "@/theme/tokens";
-import { Body, Button, Card, GlassView, Heading, Hero, Muted, Segment, Tag, Tile, ToneBubble } from "@/ui/primitives";
+import { Body, Button, Card, GlassView, Heading, Hero, Muted, Tag, ToneBubble } from "@/ui/primitives";
 import { Screen, Avatar, Loading, ErrorState, EmptyState } from "@/ui/screen";
 import { Icon, type IconName } from "@/ui/icon";
 
 const GRAD = gradient as unknown as [string, string, string];
-const TABS: { key: ActionTab; label: string }[] = [
-  { key: "act", label: "Act now" },
-  { key: "upcoming", label: "Upcoming" },
-  { key: "waiting", label: "Waiting" },
-];
+const DECISIONS_KEY = ["decisions"] as const;
 
+/** The plural rule the chat uses: "1 thing needs" / "3 things need". */
+const thingsNeed = (n: number) => (n === 1 ? "1 thing needs your decision" : `${n} things need your decision`);
+
+/**
+ * Decisions first (KO-RUL-05, ACT-14): the same decisions the chat shows, each with its own buttons.
+ * An item clears only when it is settled, never on a tap that records nothing.
+ */
 export default function Decisions() {
   const { me } = useAuth();
   const { colors: c } = useTheme();
   const router = useRouter();
-  const qc = useQueryClient();
-  const [tab, setTab] = useState<ActionTab>("act");
+  const [done, setDone] = useState<string | null>(null);
 
-  const summary = useQuery({ queryKey: ["actions", "summary"], queryFn: actionsApi.summary });
-  const list = useQuery({ queryKey: ["actions", "list", tab], queryFn: () => actionsApi.list(tab) });
-  const agreements = useQuery({ queryKey: ["agreements"], queryFn: authApi.agreements });
-  const pendingTerms = (agreements.data ?? []).filter((a) => !a.acceptedAt);
-  const ack = useMutation({ mutationFn: (id: string) => actionsApi.acknowledge(id), onSuccess: () => qc.invalidateQueries({ queryKey: ["actions"] }) });
-
-  const refreshing = summary.isRefetching || list.isRefetching;
-  const act = summary.data?.act ?? 0;
+  const q = useQuery({ queryKey: DECISIONS_KEY, queryFn: decisionsApi.list });
+  const n = q.data?.length ?? 0;
 
   return (
     <Screen>
@@ -54,71 +51,46 @@ export default function Decisions() {
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { summary.refetch(); list.refetch(); }} tintColor={c.mint} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { setDone(null); q.refetch(); }} tintColor={c.mint} />}
       >
-        {pendingTerms.length > 0 ? (
-          <Pressable onPress={() => router.push("/accept-terms" as Href)} style={[styles.termsBanner, { backgroundColor: c.tint }]}>
-            <View style={[styles.termsIcon, { backgroundColor: c.tintInk }]}>
-              <Icon name="shield" color="#fff" size={18} />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Body style={{ fontFamily: font.bodySemi, fontSize: 13.5, color: c.tintInk }}>
-                {pendingTerms.length === 1 ? "One agreement to accept" : "Agreements to accept"}
-              </Body>
-              <Muted style={{ fontSize: 11.5, color: c.tintInk, opacity: 0.85, marginTop: 1 }}>
-                {pendingTerms.map((p) => p.title).join(" · ")}
-              </Muted>
-            </View>
-            <Icon name="chevron-right" color={c.tintInk} size={18} />
-          </Pressable>
-        ) : null}
-
         <Hero>
           <View style={styles.heroLbl}>
             <Icon name="zap" color="#fff" size={14} />
-            <Body style={{ fontFamily: font.bodySemi, fontSize: 11, color: "#fff", opacity: 0.95 }}>Decisions today</Body>
+            <Body style={{ fontFamily: font.bodySemi, fontSize: 11, color: "#fff", opacity: 0.95 }}>Your decisions</Body>
           </View>
-          <Body style={{ fontFamily: font.headingBold, fontSize: 29, lineHeight: 36, color: "#fff", marginTop: 4, letterSpacing: -0.5 }}>
-            {act === 0 ? "You're all clear" : act === 1 ? "1 thing needs your decision" : `${act} things need your decision`}
+          <Body style={{ fontFamily: font.headingBold, fontSize: 27, lineHeight: 34, color: "#fff", marginTop: 4, letterSpacing: -0.5 }}>
+            {q.isLoading ? " " : n === 0 ? "All clear" : thingsNeed(n)}
           </Body>
-          <Body style={{ fontSize: 11, color: "#fff", opacity: 0.88, marginTop: 2 }}>
-            {act === 0 ? "Nothing waiting on you right now" : "Review each one. Nothing clears on a tap alone"}
+          <Body style={{ fontSize: 11.5, color: "#fff", opacity: 0.88, marginTop: 2 }}>
+            {n === 0 ? "Nothing needs your decision right now." : "Review each one below. You keep the decisions."}
           </Body>
-          <View style={styles.hchips}>
-            <HChip v={summary.data?.act ?? "–"} k="Act now" />
-            <HChip v={summary.data?.upcoming ?? "–"} k="Upcoming" />
-            <HChip v={summary.data?.waiting ?? "–"} k="Waiting" />
-          </View>
         </Hero>
 
         <View style={styles.quick}>
-          <Quick icon="banknote" label="Collect" grad onPress={() => router.push("/money" as Href)} />
-          <Quick icon="wrench" label="Report" onPress={() => router.push("/report" as Href)} />
-          <Quick icon="receipt" label="Statement" onPress={() => router.push("/money" as Href)} />
-          <Quick icon="folder" label="Docs" onPress={() => router.push("/documents" as Href)} />
+          <Quick icon="receipt" label="Statement" grad onPress={() => router.push("/money" as Href)} />
+          <Quick icon="building" label="Properties" onPress={() => router.push("/portfolio" as Href)} />
+          <Quick icon="message" label="Report" onPress={() => router.push("/report" as Href)} />
+          <Quick icon="folder" label="Documents" onPress={() => router.push("/documents" as Href)} />
         </View>
 
-        <View style={{ marginTop: 6, marginBottom: 2 }}>
-          <Segment options={TABS} value={tab} onChange={setTab} />
-        </View>
+        {done ? (
+          <View style={[styles.note, { backgroundColor: c.tint, marginTop: 14 }]}>
+            <Icon name="check-circle" color={c.tintInk} size={16} />
+            <Body style={{ color: c.tintInk, flex: 1, fontSize: 12.5 }}>{done}</Body>
+          </View>
+        ) : null}
 
-        {list.isLoading ? (
+        {q.isLoading ? (
           <Loading />
-        ) : list.isError ? (
-          <ErrorState message={list.error instanceof ApiError ? list.error.message : "Check your connection and try again."} onRetry={() => list.refetch()} />
-        ) : !list.data || list.data.items.length === 0 ? (
-          <EmptyState icon="check-done" title="You're all clear" message={`No ${TABS.find((t) => t.key === tab)?.label.toLowerCase()} items right now.`} />
+        ) : q.isError ? (
+          <ErrorState message={q.error instanceof ApiError ? q.error.message : "Check your connection and try again."} onRetry={() => q.refetch()} />
+        ) : n === 0 ? (
+          <EmptyState icon="check-done" title="All clear" message="When something needs your decision, it appears here, and we'll let you know." />
         ) : (
-          <View style={{ gap: 12, marginTop: 8 }}>
-            {list.data.items.map((a) => (
-              <ActionCard key={a.id} action={a} showAck={tab === "act"} onAck={() => ack.mutate(a.id)} acking={ack.isPending && ack.variables === a.id} />
+          <View style={{ gap: 12, marginTop: 14 }}>
+            {q.data!.map((d) => (
+              <DecisionCard key={d.key} decision={d} onSettled={setDone} />
             ))}
-            <View style={[styles.note, { backgroundColor: c.tint }]}>
-              <Icon name="info" color={c.tintInk} size={16} />
-              <Muted style={{ color: c.tintInk, flex: 1, fontSize: 11 }}>
-                An item clears when the real event happens (a payment lands, a tenant confirms), never just a tap.
-              </Muted>
-            </View>
           </View>
         )}
       </ScrollView>
@@ -126,19 +98,10 @@ export default function Decisions() {
   );
 }
 
-function HChip({ v, k }: { v: string | number; k: string }) {
-  return (
-    <View style={styles.hchip}>
-      <Body style={{ fontFamily: font.headingBold, fontSize: 16, color: "#fff" }}>{v}</Body>
-      <Body style={{ fontSize: 10, color: "#fff", opacity: 0.88, fontWeight: "600", marginTop: 1 }}>{k}</Body>
-    </View>
-  );
-}
-
 function Quick({ icon, label, grad, onPress }: { icon: IconName; label: string; grad?: boolean; onPress: () => void }) {
   const { colors: c } = useTheme();
   return (
-    <Pressable onPress={onPress} style={styles.q}>
+    <Pressable onPress={onPress} style={styles.q} accessibilityRole="button" accessibilityLabel={label}>
       {grad ? (
         <LinearGradient colors={GRAD} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.qb}>
           <Icon name={icon} color="#fff" size={23} />
@@ -153,59 +116,116 @@ function Quick({ icon, label, grad, onPress }: { icon: IconName; label: string; 
   );
 }
 
-function ActionCard({ action, showAck, onAck, acking }: { action: Action; showAck: boolean; onAck: () => void; acking: boolean }) {
-  const router = useRouter();
-  const look = iconFor(action.type, action.priority);
-  const acknowledged = action.status.toUpperCase() === "ACKNOWLEDGED";
-  const secure = action.riskClass === "secure";
+/** Which answers need more before they can be recorded. */
+type Step = null | "part" | "payment" | "notice";
 
-  // ACT-14: the Review button opens the record that holds the decision.
-  const target: Href | null =
-    action.deepLink?.startsWith("/property/") ? (action.deepLink as Href)
-    : action.propertyScope ? (`/property/${action.propertyScope}` as Href)
-    : null;
-  const onReview = () => { if (target) router.push(target); };
+/** "05/12/2026" → "2026-12-05"; anything else → null. */
+function isoFromDayFirst(v: string): string | null {
+  const m = /^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\s*$/.exec(v);
+  if (!m) return null;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+/** "1.5m", "1,500,000" or "500k" → naira. */
+function nairaFrom(v: string): number | null {
+  const m = /^\s*₦?\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?\s*$/.exec(v);
+  if (!m) return null;
+  const n = Number(m[1]!.replace(/,/g, "")) * (m[2] ? (m[2].toLowerCase() === "m" ? 1_000_000 : 1_000) : 1);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+
+function DecisionCard({ decision: d, onSettled }: { decision: MeDecision; onSettled: (message: string) => void }) {
+  const { colors: c } = useTheme();
+  const qc = useQueryClient();
+  const [step, setStep] = useState<Step>(null);
+  const [amount, setAmount] = useState("");
+  const [paidOn, setPaidOn] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const settle = useMutation({
+    mutationFn: (input: { choice: string; amountNaira?: number; paidOn?: string }) => decisionsApi.settle(d.key, input),
+    onSuccess: (res) => {
+      onSettled(res.message);
+      if (res.secureUrl) Linking.openURL(res.secureUrl).catch(() => undefined);
+      void qc.invalidateQueries({ queryKey: DECISIONS_KEY });
+      void qc.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: (e) => setError(e instanceof ApiError ? e.message : "That didn't go through. Try again."),
+  });
+
+  const choose = (id: string) => {
+    setError(null);
+    if (d.kind === "RENT_POSITION" && id === "PART") return setStep("part");
+    if (d.kind === "OVERDUE_RENT" && id === "confirm_payment") return setStep("payment");
+    if (d.kind === "OVERDUE_RENT" && id === "issue_notice") return setStep("notice");
+    settle.mutate({ choice: id });
+  };
+
+  const submit = () => {
+    setError(null);
+    if (step === "notice") return settle.mutate({ choice: "issue_notice" });
+    const naira = nairaFrom(amount);
+    if (!naira) return setError("Type the amount in naira, for example 500,000.");
+    if (step === "part") return settle.mutate({ choice: "PART", amountNaira: naira });
+    const iso = isoFromDayFirst(paidOn);
+    if (!iso) return setError("Type the date day first, for example 05/12/2026.");
+    settle.mutate({ choice: "confirm_payment", amountNaira: naira, paidOn: iso });
+  };
+
+  const look: { icon: IconName; tone: ToneName } =
+    d.kind === "OVERDUE_RENT" ? { icon: "alert", tone: "danger" } : d.kind === "WORKS_DONE" ? { icon: "wrench", tone: "info" } : { icon: "banknote", tone: "warn" };
 
   return (
     <Card>
       <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
         <ToneBubble icon={look.icon} tone={look.tone} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Heading numberOfLines={2} style={{ fontSize: 14 }}>{action.title}</Heading>
-          {action.dueTime ? <Muted style={{ marginTop: 3, fontSize: 11.5 }}>{humanDue(action.dueTime)}</Muted> : null}
+          <Heading numberOfLines={2} style={{ fontSize: 14 }}>{d.title}</Heading>
+          <Body style={{ marginTop: 6, fontSize: 13, lineHeight: 19 }}>{d.question}</Body>
           <View style={styles.cardTags}>
-            <Tag label={action.priority} tone={priorityTone(action.priority)} />
-            {secure ? <Tag label="Secure approval" tone="info" /> : null}
-            {acknowledged ? <Tag label="Acknowledged" tone="info" /> : null}
+            <Tag label={d.layer} tone="muted" />
+            <Tag label={d.priority} tone={d.priority === "Overdue" || d.priority === "Critical" ? "danger" : d.priority === "Urgent" || d.priority === "Important" ? "warn" : "muted"} />
           </View>
-          <View style={styles.cardActions}>
-            <Button label={secure ? "Review securely" : action.callToAction || "Review"} icon={secure ? "lock" : undefined} variant="outline" size="sm" onPress={onReview} disabled={!target} />
-            {showAck && !acknowledged ? <Button label="Acknowledge" variant="ghost" size="sm" onPress={onAck} loading={acking} /> : null}
-          </View>
+
+          {step === null ? (
+            <View style={styles.cardActions}>
+              {d.options.map((o, i) => (
+                <Button key={o.id} label={o.label} variant={i === 0 ? "primary" : "outline"} size="sm" onPress={() => choose(o.id)} loading={settle.isPending && settle.variables?.choice === o.id} disabled={settle.isPending} />
+              ))}
+            </View>
+          ) : (
+            <View style={{ marginTop: 11, gap: 8 }}>
+              {step === "notice" ? (
+                <Body style={{ fontSize: 12.5, lineHeight: 18 }}>
+                  A notice costs ₦1,000, paid by you when it is issued. We prepare it, work out its dates, and send it to you to approve before it&apos;s issued.
+                </Body>
+              ) : (
+                <>
+                  <Muted style={{ fontSize: 12 }}>
+                    {step === "part"
+                      ? `How much has been paid for this period?${d.rentKobo ? ` The rent is ${fmtNaira(d.rentKobo)}.` : ""}`
+                      : "How much did you receive, and on what date?"}
+                  </Muted>
+                  <TextInput value={amount} onChangeText={setAmount} keyboardType="numeric" placeholder="Amount in naira, e.g. 500,000" placeholderTextColor={c.ink3} style={[styles.input, { color: c.ink, borderColor: c.cardline, backgroundColor: c.card2 }]} />
+                  {step === "payment" ? (
+                    <TextInput value={paidOn} onChangeText={setPaidOn} keyboardType="numbers-and-punctuation" placeholder="Date received, e.g. 05/12/2026" placeholderTextColor={c.ink3} style={[styles.input, { color: c.ink, borderColor: c.cardline, backgroundColor: c.card2 }]} />
+                  ) : null}
+                </>
+              )}
+              <View style={styles.cardActions}>
+                <Button label="Confirm" size="sm" onPress={submit} loading={settle.isPending} />
+                <Button label="Not now" variant="ghost" size="sm" onPress={() => { setStep(null); setError(null); }} disabled={settle.isPending} />
+              </View>
+            </View>
+          )}
+          {error ? <Body style={{ color: c.danger, marginTop: 8, fontSize: 12.5 }}>{error}</Body> : null}
         </View>
       </View>
     </Card>
   );
-}
-
-function priorityTone(p: Action["priority"]): ToneName {
-  if (p === "CRITICAL" || p === "OVERDUE") return "danger";
-  if (p === "URGENT" || p === "IMPORTANT") return "warn";
-  return "muted";
-}
-function iconFor(type: string, p: Action["priority"]): { icon: IconName; tone: ToneName } {
-  if (type.startsWith("rent")) return { icon: "alert", tone: "warn" };
-  if (type.startsWith("tenancy")) return { icon: "message", tone: "info" };
-  if (type.startsWith("notice")) return { icon: "send", tone: "warn" };
-  if (type.startsWith("renewal")) return { icon: "clock", tone: "muted" };
-  return { icon: "alert", tone: p === "OVERDUE" ? "danger" : "muted" };
-}
-function humanDue(iso: string): string {
-  try {
-    return `Due ${new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
-  } catch {
-    return "";
-  }
 }
 
 const styles = StyleSheet.create({
@@ -213,14 +233,11 @@ const styles = StyleSheet.create({
   iconbtn: { width: 42, height: 42, alignItems: "center", justifyContent: "center" },
   scroll: { paddingHorizontal: 18, paddingBottom: 110 },
   heroLbl: { flexDirection: "row", alignItems: "center", gap: 7 },
-  hchips: { flexDirection: "row", gap: 8, marginTop: 15 },
-  hchip: { flex: 1, backgroundColor: "rgba(255,255,255,0.17)", borderWidth: 1, borderColor: "rgba(255,255,255,0.22)", borderRadius: 15, paddingVertical: 9, paddingHorizontal: 10 },
   quick: { flexDirection: "row", justifyContent: "space-between", gap: 6, marginTop: 14 },
   q: { flex: 1, alignItems: "center", gap: 8 },
   qb: { width: 56, height: 56, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   cardTags: { flexDirection: "row", gap: 6, marginTop: 8, flexWrap: "wrap" },
   cardActions: { flexDirection: "row", gap: 8, marginTop: 11, flexWrap: "wrap" },
-  note: { flexDirection: "row", gap: 9, alignItems: "flex-start", borderRadius: 16, padding: 12, marginTop: 4 },
-  termsBanner: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 18, padding: 13, marginBottom: 12 },
-  termsIcon: { width: 36, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  note: { flexDirection: "row", gap: 9, alignItems: "flex-start", borderRadius: 16, padding: 12 },
+  input: { borderWidth: 1, borderRadius: radius.field, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14 },
 });

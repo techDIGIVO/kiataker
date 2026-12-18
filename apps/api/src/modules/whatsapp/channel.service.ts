@@ -177,7 +177,7 @@ export class ChannelService {
   private async deliver(notificationId: string, templateName: string, body: string, participantId: string, params: string[]): Promise<void> {
     const text = body.replace(/\{\{(\d+)\}\}/g, (_m, i) => params[Number(i) - 1] ?? "");
     // Also push to the landlord's mobile devices (fail-closed behind channel.push; never blocks WhatsApp).
-    await this.push.notifyParticipant(participantId, "Kiataker", text).catch((e) => this.logger.warn(`Push failed: ${(e as Error).message}`));
+    await this.push.notifyParticipant(participantId, "Kiataker", "You have a new update. Open Kiataker to see it.").catch((e) => this.logger.warn(`Push failed: ${(e as Error).message}`));
     const address = await this.resolveAddress(participantId);
     if (!address) {
       this.logger.warn(`No WhatsApp address for participant ${participantId}; notification not delivered`);

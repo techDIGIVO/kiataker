@@ -2,7 +2,7 @@ import { useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
-import { meApi, type ReportIssueInput } from "@/lib/api/endpoints";
+import { meApi } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/client";
 import { useOutbox } from "@/lib/offline/outbox-context";
 import { useTheme } from "@/theme/theme-context";
@@ -11,11 +11,12 @@ import { Body, Button, GlassView, Label, Muted, SectionLabel, Segment, Tag, Titl
 import { Screen } from "@/ui/screen";
 import { Icon } from "@/ui/icon";
 
-const CATEGORIES = ["Plumbing", "Electrical", "Structural", "Appliance", "Security", "Other"];
-const URGENCIES: { key: NonNullable<ReportIssueInput["urgency"]>; label: string }[] = [
-  { key: "LOW", label: "Low" },
-  { key: "NORMAL", label: "Normal" },
-  { key: "URGENT", label: "Urgent" },
+// Report something (WA-11): it opens a case, and our team follows up. Repairs through Kiataker
+// aren't available yet, so a repair is reported like anything else.
+const CATEGORIES = ["Repair needed", "Tenant", "Rent", "Something else"];
+const URGENCIES: { key: "no" | "yes"; label: string }[] = [
+  { key: "no", label: "Not urgent" },
+  { key: "yes", label: "Urgent" },
 ];
 
 export default function Report() {
@@ -25,9 +26,9 @@ export default function Report() {
   const props = useQuery({ queryKey: ["me", "properties"], queryFn: meApi.properties });
 
   const [propertyId, setPropertyId] = useState("");
-  const [category, setCategory] = useState("Plumbing");
+  const [category, setCategory] = useState(CATEGORIES[0]!);
   const [description, setDescription] = useState("");
-  const [urgency, setUrgency] = useState<NonNullable<ReportIssueInput["urgency"]>>("NORMAL");
+  const [urgency, setUrgency] = useState<"no" | "yes">("no");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<"" | "sent" | "queued">("");
@@ -36,11 +37,14 @@ export default function Report() {
 
   async function onSubmit() {
     setError("");
-    if (!propertyId) return setError("Choose a property first.");
+    if (!propertyId && (props.data?.length ?? 0) > 0) return setError("Choose a property first.");
     if (description.trim().length < 4) return setError("Add a short description.");
     setBusy(true);
     try {
-      const res = await submit({ propertyId, category, description: description.trim(), urgency }, property ? property.address : "Property");
+      const res = await submit(
+        { ...(propertyId ? { propertyId } : {}), category, description: description.trim(), urgent: urgency === "yes" },
+        property ? property.address : "Your account",
+      );
       setDone(res.queued ? "queued" : "sent");
       setDescription("");
     } catch (e) {
@@ -60,7 +64,7 @@ export default function Report() {
           </View>
           <Title style={{ marginTop: 16, textAlign: "center" }}>{queued ? "Saved offline" : "Report sent"}</Title>
           <Muted style={{ marginTop: 8, textAlign: "center", fontSize: 13 }}>
-            {queued ? "You're offline, so this is saved on your device and syncs automatically when you reconnect." : "We've logged your report. You'll see quotes come in on the issue."}
+            {queued ? "You're offline, so this is saved on your device and syncs automatically when you reconnect." : "Thank you. Our team will follow up on this."}
           </Muted>
           <Button label="Done" onPress={() => router.back()} style={{ marginTop: 20 }} />
           <Button label="Report another" variant="ghost" onPress={() => setDone("")} style={{ marginTop: 4 }} />
@@ -79,8 +83,8 @@ export default function Report() {
       </View>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <Title style={{ fontSize: 20 }}>Report a problem</Title>
-          <Muted style={{ marginTop: 2, fontSize: 12 }}>Captured even offline. It syncs when you reconnect.</Muted>
+          <Title style={{ fontSize: 20 }}>Report something</Title>
+          <Muted style={{ marginTop: 2, fontSize: 12 }}>Tell us what happened. Our team will follow up. It works offline too.</Muted>
 
           {!online ? (
             <View style={[styles.offline, { backgroundColor: c.warnBg }]}>
@@ -114,12 +118,12 @@ export default function Report() {
             })}
           </View>
 
-          <View style={{ marginTop: 16 }}><Label>What&apos;s wrong?</Label></View>
+          <View style={{ marginTop: 16 }}><Label>What happened?</Label></View>
           <GlassView radius={15} style={styles.ta}>
-            <TextInput style={[styles.taInput, { color: c.ink }]} value={description} onChangeText={(t) => { setDescription(t); if (error) setError(""); }} placeholder="e.g. The kitchen tap is leaking and the cabinet below is damp." placeholderTextColor={c.ink3} multiline />
+            <TextInput style={[styles.taInput, { color: c.ink }]} value={description} onChangeText={(t) => { setDescription(t); if (error) setError(""); }} placeholder="For example, the kitchen tap in Flat 2 is leaking." placeholderTextColor={c.ink3} multiline />
           </GlassView>
 
-          <View style={{ marginTop: 16, marginBottom: 8 }}><Label>Urgency</Label></View>
+          <View style={{ marginTop: 16, marginBottom: 8 }}><Label>Is it urgent?</Label></View>
           <Segment options={URGENCIES} value={urgency} onChange={setUrgency} />
 
           {error ? <Body style={{ color: c.danger, marginTop: 12, fontSize: 13.5 }}>{error}</Body> : null}

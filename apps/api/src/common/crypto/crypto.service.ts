@@ -68,8 +68,18 @@ export class CryptoService {
     return randomInt(0, 10 ** digits).toString().padStart(digits, "0");
   }
 
-  /** A high-entropy opaque token (hex) for password resets and similar one-shot links. */
+  /** A high-entropy opaque token (hex) for one-shot links. */
   randomToken(bytes = 32): string {
     return randomBytes(bytes).toString("hex");
+  }
+
+  /**
+   * A password reset code a person can type from an email: 10 characters from an alphabet with no
+   * look-alikes (about 50 bits), shown as two groups of five. Case, spaces and dashes are ignored.
+   */
+  resetCode(): string {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const chars = Array.from({ length: 10 }, () => alphabet[randomInt(alphabet.length)]).join("");
+    return `${chars.slice(0, 5)}-${chars.slice(5)}`;
   }
 }

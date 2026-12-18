@@ -13,11 +13,17 @@ import { ApiError } from "@/lib/api/client";
 
 type Channel = Extract<OtpChannel, "WHATSAPP" | "EMAIL">;
 
+/**
+ * WhatsApp sign-in codes need Meta's approved authentication template. Until it is live, the
+ * API doesn't deliver them, so the app offers email only unless the build turns WhatsApp on.
+ */
+const WHATSAPP_SIGN_IN = process.env.EXPO_PUBLIC_WHATSAPP_SIGN_IN === "1";
+
 export default function SignIn() {
   const router = useRouter();
   const { colors: c } = useTheme();
   const { sendCode } = useAuth();
-  const [channel, setChannel] = useState<Channel>("WHATSAPP");
+  const [channel, setChannel] = useState<Channel>(WHATSAPP_SIGN_IN ? "WHATSAPP" : "EMAIL");
   // In dev/demo builds, prefill a seeded landlord so sign-in works without knowing
   // the number (production builds start empty).
   const [phone, setPhone] = useState(__DEV__ ? "+2348030000002" : "+234 ");
@@ -50,6 +56,7 @@ export default function SignIn() {
           <Display style={{ fontSize: 23, marginTop: 22 }}>Welcome back</Display>
           <Muted style={{ marginTop: 4, fontSize: 13 }}>Collect your rent, we&apos;ll handle the rest.</Muted>
 
+          {WHATSAPP_SIGN_IN ? (
           <View style={{ marginTop: 18 }}>
             <Segment
               options={[
@@ -60,6 +67,11 @@ export default function SignIn() {
               onChange={(k) => setChannel(k as Channel)}
             />
           </View>
+          ) : (
+            <Muted style={{ marginTop: 18, fontSize: 12.5, lineHeight: 18 }}>
+              Use the email you confirmed with Kiana. No email on record yet? Message Kiana on WhatsApp and tap Add your email.
+            </Muted>
+          )}
 
           <GlassView radius={radius.field} style={styles.field}>
             <Icon name={channel === "WHATSAPP" ? "smartphone" : "mail"} color={c.tintInk} size={19} />

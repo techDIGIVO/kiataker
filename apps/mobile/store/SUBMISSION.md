@@ -120,7 +120,7 @@ The app uses **no tracking** and **no third-party analytics or ads**. Declare:
 - **Data linked to you** (collected, tied to identity, used for App Functionality only — not
   tracking, not advertising):
   - Contact Info: **Name**, **Phone Number**, **Email Address**.
-  - User Content: **Other User Content** (property, tenancy, document and issue records the user
+  - User Content: **Other User Content** (property, tenancy, document records and reports the user
     creates).
   - Identifiers: **Device ID** (push notification token).
   - Financial Info: **Other Financial Info** (rent amounts recorded; the app records figures but
@@ -141,8 +141,7 @@ The app uses **no tracking** and **no third-party analytics or ads**. Declare:
   - Financial info: **Other financial info** (rent figures recorded; no in-app payment processing).
   - App activity / Other: user-created property and tenancy records.
   - Device or other IDs: **Device ID** (push token).
-- **Data shared:** with the payment provider only when the user initiates a rent collection, and
-  with messaging providers to deliver codes / notifications. Not shared for advertising or analytics.
+- **Data shared:** with messaging providers, to deliver codes and notifications. Not shared for advertising or analytics.
 
 ---
 

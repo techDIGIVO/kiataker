@@ -56,9 +56,11 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
-let refreshInFlight: Promise<StoredTokens | null> | null = null;
+/** The refreshed tokens; null when the server refused the refresh; "offline" when it couldn't be reached. */
+type RefreshResult = StoredTokens | null | "offline";
+let refreshInFlight: Promise<RefreshResult> | null = null;
 
-async function refreshTokens(): Promise<StoredTokens | null> {
+async function refreshTokens(): Promise<RefreshResult> {
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = (async () => {
     const current = await loadTokens();
@@ -81,7 +83,8 @@ async function refreshTokens(): Promise<StoredTokens | null> {
       await saveTokens(next);
       return next;
     } catch {
-      return null;
+      // A dropped connection is not a refused session: keep the tokens and try again later.
+      return "offline";
     } finally {
       refreshInFlight = null;
     }
@@ -128,6 +131,9 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
 
   if (res.status === 401 && opts.auth !== false) {
     const refreshed = await refreshTokens();
+    if (refreshed === "offline") {
+      throw new ApiError(0, "OFFLINE", "You appear to be offline. Check your connection and try again.");
+    }
     if (!refreshed) {
       await clearTokens();
       onForcedSignOut?.();

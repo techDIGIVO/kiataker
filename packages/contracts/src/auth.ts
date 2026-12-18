@@ -39,7 +39,8 @@ export const ForgotPasswordSchema = z.object({
 });
 
 export const ResetPasswordSchema = z.object({
-  token: z.string().min(16),
+  /** The reset code from the email; spaces, dashes and case are ignored. */
+  token: z.string().min(8).max(80),
   newPassword: z.string().min(8),
 });
 
@@ -64,6 +65,10 @@ export const MeSchema = z.object({
   emailVerified: z.boolean(),
   phoneVerified: z.boolean(),
   seats: z.array(z.object({ centre: z.string(), role: z.string() })).optional(),
+  /** The person's own contact details, masked for display (e.g. "a•••@gmail.com", "+234 •••• 1190"). */
+  maskedEmail: z.string().nullable().optional(),
+  maskedPhone: z.string().nullable().optional(),
+  memberSince: z.string().optional(),
 });
 export type Me = z.infer<typeof MeSchema>;
 

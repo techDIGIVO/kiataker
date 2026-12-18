@@ -23,10 +23,11 @@ import { NdpaModule } from "../ndpa/ndpa.module.js";
 import { InformationModule } from "../information/information.module.js";
 import { RentModule } from "../rent/rent.module.js";
 import { PushModule } from "../push/push.module.js";
+import { MeDecisionsController } from "./me-decisions.controller.js";
 
 @Module({
   imports: [PropertyModule, TenancyModule, ActionModule, NoticesModule, MaintenanceModule, PaymentsModule, DocumentsModule, ConditionModule, ScopeModule, NdpaModule, InformationModule, RentModule, PushModule],
-  controllers: [WhatsAppController, AiAdminController, ChannelAdminController, WebChatController],
+  controllers: [WhatsAppController, AiAdminController, ChannelAdminController, WebChatController, MeDecisionsController],
   providers: [ConversationService, AgentService, DecisionService, MetaService, ChannelService, AiService, IntegrationsService],
 })
 export class WhatsAppModule {}

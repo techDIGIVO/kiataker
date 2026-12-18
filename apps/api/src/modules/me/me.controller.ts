@@ -32,6 +32,12 @@ export class MeController {
     return this.me.notices(user.sub);
   }
 
+  /** The Terms of Use and Realty Mandates accepted, with their Acceptance Records (read-only). */
+  @Get("agreements")
+  agreements(@CurrentUser() user: RequestUser) {
+    return this.me.agreements(user.sub);
+  }
+
   @Get("sessions")
   sessions(@CurrentUser() user: RequestUser) {
     return this.me.sessions(user.sub, user.sid);

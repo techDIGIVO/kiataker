@@ -60,11 +60,6 @@ export class AuthController {
     return this.auth.me(user.sub);
   }
 
-  @Get("account/agreements")
-  agreements(@CurrentUser() user: RequestUser) {
-    return this.auth.listAgreements(user.sub);
-  }
-
   @Post("account/agreements")
   acceptTerms(@CurrentUser() user: RequestUser, @Body() body: unknown) {
     return this.auth.acceptTerms(user.sub, body);

@@ -5,7 +5,7 @@
  * server (the API dedupes by Idempotency-Key).
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { issuesApi, type ReportIssueInput } from "../api/endpoints";
+import { reportsApi, type ReportInput } from "../api/endpoints";
 import { ApiError } from "../api/client";
 
 const KEY = "kt_outbox_v1";
@@ -13,7 +13,7 @@ const KEY = "kt_outbox_v1";
 export interface OutboxItem {
   id: string; // stable idempotency key
   createdAt: number;
-  input: ReportIssueInput;
+  input: ReportInput;
   propertyLabel: string;
 }
 
@@ -56,7 +56,7 @@ export async function flushOutbox(): Promise<{ synced: number; remaining: number
   const kept: OutboxItem[] = [];
   for (const it of items) {
     try {
-      await issuesApi.report(it.input, it.id);
+      await reportsApi.report(it.input, it.id);
       synced++;
     } catch (e) {
       // Keep on offline, 5xx, or 401 (resolves after sign-in); drop a real 4xx rejection.

@@ -38,7 +38,7 @@ export default function PropertyDetail() {
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} tintColor={c.mint} />}>
           <View style={styles.headerRow}>
             <View style={{ flex: 1 }}>
-              <Title numberOfLines={2} style={{ fontSize: 19 }}>{p.address}</Title>
+              <Title numberOfLines={2} style={{ fontSize: 19 }}>{p.unit ? `${p.unit}, ${p.address}` : p.address}</Title>
               <Muted style={{ marginTop: 2, fontSize: 11.5 }}>{p.reference}</Muted>
             </View>
             <Tag label={humanStatus(p.state)} tone={statusTone(p.state)} />
@@ -47,7 +47,6 @@ export default function PropertyDetail() {
           <View style={styles.chips}>
             <Chip icon="building" label={p.use} />
             {p.isUnit && p.building ? <Chip icon="building" label={p.building} /> : null}
-            {p.buildingUse === "MIXED_USE" ? <Chip icon="dashboard" label="Mixed-use" /> : null}
           </View>
 
           <View style={styles.tiles}>
@@ -59,7 +58,7 @@ export default function PropertyDetail() {
           <View style={{ marginTop: 16 }}>
             <SectionLabel>Tenancies</SectionLabel>
             {p.tenancies.length === 0 ? (
-              <Muted>No tenancies on this property yet.</Muted>
+              <Muted>No tenancy recorded here yet. To record one, message Kiana on WhatsApp or in the website chat.</Muted>
             ) : (
               <ListCard>
                 {p.tenancies.map((t, i) => (

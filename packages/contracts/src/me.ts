@@ -126,26 +126,82 @@ export const MeNoticeSchema = z.object({
 });
 export type MeNotice = z.infer<typeof MeNoticeSchema>;
 
-/** An acceptance panel for the Terms of Use or a Realty Mandate (ACC-S3). */
+/**
+ * An acceptance on record: the Terms of Use for a Property File, or the Realty Mandate for a tenancy
+ * or a letting, with its Acceptance Record and the document's full text. Acceptances happen in the
+ * guided flows (WhatsApp, the website chat), never at sign-up; the app shows them read-only.
+ */
 export const AgreementSectionSchema = z.object({
   heading: z.string(),
   body: z.string(),
 });
-export const AgreementSchema = z.object({
-  key: z.enum(["TERMS", "MANDATE"]),
-  reference: z.string(),
+export const AcceptedAgreementSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["TERMS_OF_USE", "MANDATE"]),
+  /** e.g. "Kiataker's Terms of Use". */
   title: z.string(),
-  version: z.number(),
-  /** The stored version ids this panel's Accept records together (one acceptance). */
-  versionIds: z.array(z.string()).min(1),
-  summary: z.string(),
-  privacySummary: z.string().nullable(),
+  /** The document's version, e.g. "MT-2026-003". */
+  version: z.string(),
+  company: z.string(),
+  acceptedAt: z.string(),
+  /** The date and Lagos time in words, as the Acceptance Record states it. */
+  dated: z.string().nullable(),
+  channel: z.string(),
+  address: z.string().nullable(),
+  unit: z.string().nullable(),
+  tenants: z.array(z.string()),
+  /** For an acceptance of a new version: everything it covers. */
+  covers: z.array(z.object({ address: z.string(), unit: z.string().optional(), tenants: z.array(z.string()).optional() })),
+  preamble: z.string(),
   sections: z.array(AgreementSectionSchema),
-  minAgeConfirmation: z.string(),
-  /** ISO date if the signed-in participant has already accepted every version in this panel. */
-  acceptedAt: z.string().nullable(),
+  privacy: z.string().nullable(),
 });
-export type Agreement = z.infer<typeof AgreementSchema>;
+export type AcceptedAgreement = z.infer<typeof AcceptedAgreementSchema>;
+
+/**
+ * A decision waiting for the landlord, the same one the chat shows (KO-RUL-05, ACT-14), with the
+ * buttons that settle it. Settling goes through POST /me/decisions/:key.
+ */
+export const MeDecisionSchema = z.object({
+  key: z.string(),
+  kind: z.enum(["RENT_POSITION", "OVERDUE_RENT", "WORKS_DONE"]),
+  layer: z.string(),
+  priority: z.string(),
+  due: z.string(),
+  title: z.string(),
+  /** The question, in the chat's words. */
+  question: z.string(),
+  options: z.array(z.object({ id: z.string(), label: z.string() })),
+  /** The rent for the period, for a Part paid answer (kobo as a string). */
+  rentKobo: z.string().nullable(),
+});
+export type MeDecision = z.infer<typeof MeDecisionSchema>;
+
+export const SettleDecisionSchema = z.object({
+  choice: z.string().min(1).max(40),
+  /** Part paid: how much the tenant paid for the period. Confirm payment: how much was received. */
+  amountNaira: z.number().positive().max(10_000_000_000).optional(),
+  /** Confirm payment: the date it was received (YYYY-MM-DD). */
+  paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+export type SettleDecision = z.infer<typeof SettleDecisionSchema>;
+
+export const SettleDecisionResultSchema = z.object({
+  /** What was recorded, in the chat's words. */
+  message: z.string(),
+  /** A secure page to open next (a notice to approve), when there is one. */
+  secureUrl: z.string().nullable(),
+});
+export type SettleDecisionResult = z.infer<typeof SettleDecisionResultSchema>;
+
+/** Report something (WA-11): text about a property, which opens an Operations case for our team. */
+export const ReportSomethingSchema = z.object({
+  propertyId: z.string().min(1).optional(),
+  category: z.string().min(1).max(40),
+  description: z.string().min(3).max(2000),
+  urgent: z.boolean().optional(),
+});
+export type ReportSomething = z.infer<typeof ReportSomethingSchema>;
 
 /** Register a device for push (mobile app). */
 export const PushRegisterSchema = z.object({

@@ -61,7 +61,7 @@ export default function Portfolio() {
 
         {view === "properties" ? (
           props.isLoading ? <Loading /> : props.isError ? <ErrorState message={errText(props.error)} onRetry={() => props.refetch()} /> : !props.data || props.data.length === 0 ? (
-            <EmptyState icon="building" title="No properties yet" message="Properties you add over WhatsApp will appear here." />
+            <EmptyState icon="building" title="No properties yet" message="Properties you add with Kiana, on WhatsApp or in the website chat, appear here." />
           ) : (
             <ListCard>
               {props.data.map((p, i) => (

@@ -67,16 +67,15 @@ export default function Account() {
         <View style={{ marginTop: 16 }}>
           <SectionLabel>Preferences</SectionLabel>
           <ListCard>
-            <Row icon="shield" iconTone="ok" title="Devices" subtitle="Where you're signed in" onPress={() => router.push("/devices" as Href)} />
-            <Row icon="bell" iconTone="info" title="Notifications" subtitle="Push set up on sign-in" onPress={() => {}} />
-            <Row icon="server" iconTone="ok" title="Connected to" subtitle={hostOf()} last />
+            <Row icon="shield" iconTone="ok" title="Devices" subtitle="Where you're signed in" onPress={() => router.push("/devices" as Href)} last={!__DEV__} />
+            {__DEV__ ? <Row icon="server" iconTone="ok" title="Connected to" subtitle={hostOf()} last /> : null}
           </ListCard>
         </View>
 
         <View style={{ marginTop: 16 }}>
           <SectionLabel>Legal</SectionLabel>
           <ListCard>
-            <Row icon="file" iconTone="info" title="Agreements" subtitle="Terms of Use & Realty Mandate" onPress={() => router.push("/accept-terms" as Href)} />
+            <Row icon="file" iconTone="info" title="Agreements" subtitle="The Terms of Use and Mandates you accepted" onPress={() => router.push("/agreements" as Href)} />
             <Row icon="trash" iconTone="danger" title="Delete account" subtitle="Erase your data and close your account" onPress={() => router.push("/delete-account" as Href)} last />
           </ListCard>
         </View>

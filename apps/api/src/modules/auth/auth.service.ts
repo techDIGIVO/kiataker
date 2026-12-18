@@ -10,9 +10,7 @@ import {
   AcceptTermsSchema,
   type TokenPair,
   type Me,
-  type Agreement,
 } from "@kiataker/contracts";
-import { AGREEMENTS } from "./agreements.content.js";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { CryptoService } from "../../common/crypto/crypto.service.js";
 import { TokenService } from "../../common/auth/token.service.js";
@@ -235,7 +233,7 @@ export class AuthService {
     // Locked out? Refuse before even checking the password (SI-APP-05).
     if (participant?.lockedUntil && participant.lockedUntil > new Date()) {
       throw new Unauthenticated(
-        "Too many attempts. Your account is locked for a short while — check your WhatsApp or email.",
+        `Too many attempts. For your safety, sign-in is paused for ${LOGIN_LOCK_MINUTES} minutes. You can sign in with a code instead.`,
       );
     }
 
@@ -296,19 +294,29 @@ export class AuthService {
       where: { channel_valueHash: { channel: "EMAIL", valueHash } },
     });
     let devResetToken: string | undefined;
-    if (contact) {
-      const token = this.crypto.randomToken();
+    // At most 3 reset emails an hour per account, so the form can't be used to flood an inbox.
+    const recent = contact
+      ? await this.prisma.passwordResetToken.count({ where: { participantId: contact.participantId, createdAt: { gt: new Date(Date.now() - 60 * 60 * 1000) } } })
+      : 0;
+    if (contact && recent < 3) {
+      const token = this.crypto.resetCode();
       await this.prisma.$transaction(async (tx) => {
         await tx.passwordResetToken.create({
           data: {
             participantId: contact.participantId,
-            tokenHash: this.crypto.valueHash(token),
+            // Stored as typed without its dash; the reset strips spaces and dashes the same way.
+            tokenHash: this.crypto.valueHash(token.replace(/-/g, "")),
             expiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MIN * 60 * 1000),
           },
         });
         await this.outbox.emit(tx, "password.reset_requested", contact.participantId, { via: "EMAIL" });
       });
-      if (this.isFake()) devResetToken = token;
+      const delivery = await this.outbound.email(
+        input.email,
+        "Reset your Kiataker password",
+        `Your Kiataker password reset code is ${token}. Enter it in the Kiataker app within ${RESET_TOKEN_TTL_MIN} minutes. If you didn't ask for it, you can ignore this email: your password hasn't changed.`,
+      );
+      if (delivery.status !== "sent" && this.exposeDevCode("EMAIL")) devResetToken = token;
     }
     return { sent: true, ...(devResetToken ? { devResetToken } : {}) };
   }
@@ -316,7 +324,7 @@ export class AuthService {
   /** Complete password recovery: consume the token, set the new password, sign out everywhere. */
   async resetPassword(body: unknown): Promise<{ ok: true }> {
     const input = validate(ResetPasswordSchema, body);
-    const tokenHash = this.crypto.valueHash(input.token);
+    const tokenHash = this.crypto.valueHash(input.token.replace(/[\s-]/g, ""));
     const row = await this.prisma.passwordResetToken.findFirst({
       where: { tokenHash, consumedAt: null },
       orderBy: { createdAt: "desc" },
@@ -324,7 +332,7 @@ export class AuthService {
     if (!row || row.expiresAt < new Date()) {
       throw new DomainError(
         ErrorCode.CONTACT_VERIFICATION_REQUIRED,
-        "This reset link has expired. Request a new one.",
+        "That code didn't work or has expired. Request a new one.",
         HttpStatus.BAD_REQUEST,
       );
     }
@@ -427,15 +435,29 @@ export class AuthService {
       where: { id: participantId },
       include: {
         seatAssignments: { include: { seat: { include: { commandCentre: true } } } },
+        contactPoints: true,
       },
     });
     if (!p) throw new NotFound("Account not found");
+    const contact = (channel: "EMAIL" | "WHATSAPP" | "PHONE") => {
+      const c = p.contactPoints.filter((x) => x.channel === channel).sort((a, b) => Number(b.primary) - Number(a.primary))[0];
+      try {
+        return c ? this.crypto.decrypt(c.valueEncrypted) : null;
+      } catch {
+        return null;
+      }
+    };
+    const email = contact("EMAIL");
+    const phone = contact("WHATSAPP") ?? contact("PHONE");
     return {
       id: p.id,
       displayName: p.displayName,
       kind: p.kind,
       emailVerified: p.emailVerified,
       phoneVerified: p.phoneVerified,
+      maskedEmail: email ? email.replace(/^(.)[^@]*(@.*)$/, "$1•••$2") : null,
+      maskedPhone: phone ? `${phone.slice(0, 4)} •••• ${phone.slice(-4)}` : null,
+      memberSince: p.createdAt.toISOString(),
       seats: p.seatAssignments.map((a) => ({
         centre: a.seat.commandCentre.key,
         role: a.seat.role,
@@ -474,63 +496,6 @@ export class AuthService {
       });
     });
     return { accepted: true };
-  }
-
-  /**
-   * The Terms of Use and Realty Mandate acceptance panels for the signed-in landlord (ACC-S3):
-   * display content from the content module, the live version ids from the DB, and whether this
-   * participant has already accepted each panel.
-   */
-  async listAgreements(participantId: string): Promise<Agreement[]> {
-    const docs = await this.prisma.termsDocument.findMany({
-      include: { versions: { orderBy: { version: "desc" }, take: 1 } },
-    });
-    const latest = new Map<string, { id: string; version: number }>();
-    for (const d of docs) {
-      const v = d.versions[0];
-      if (v) latest.set(d.kind, { id: v.id, version: v.version });
-    }
-
-    const accepted = await this.prisma.termsAcceptanceVersion.findMany({
-      where: { acceptance: { participantId } },
-      include: { acceptance: true },
-    });
-    const acceptedAtByVersion = new Map<string, Date>();
-    for (const a of accepted) {
-      const prev = acceptedAtByVersion.get(a.termsVersionId);
-      if (!prev || a.acceptance.acceptedAt > prev) acceptedAtByVersion.set(a.termsVersionId, a.acceptance.acceptedAt);
-    }
-    const panelAcceptedAt = (versionIds: string[]): string | null => {
-      let latestAt: Date | null = null;
-      for (const id of versionIds) {
-        const at = acceptedAtByVersion.get(id);
-        if (!at) return null; // every version in the panel must be accepted
-        if (!latestAt || at > latestAt) latestAt = at;
-      }
-      return latestAt ? latestAt.toISOString() : null;
-    };
-
-    const panels: Agreement[] = [];
-    for (const content of AGREEMENTS) {
-      const versions = content.kinds.map((k) => latest.get(k)).filter((v): v is { id: string; version: number } => !!v);
-      if (versions.length !== content.kinds.length) continue; // a document kind isn't published yet
-      const primary = versions[0];
-      if (!primary) continue;
-      const versionIds = versions.map((v) => v.id);
-      panels.push({
-        key: content.key,
-        reference: content.reference,
-        title: content.title,
-        version: primary.version,
-        versionIds,
-        summary: content.summary,
-        privacySummary: content.privacySummary,
-        sections: content.sections,
-        minAgeConfirmation: content.minAgeConfirmation,
-        acceptedAt: panelAcceptedAt(versionIds),
-      });
-    }
-    return panels;
   }
 
   private async issueTokens(

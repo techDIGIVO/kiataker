@@ -56,7 +56,7 @@ export default function ForgotPassword() {
               <View style={[styles.note, { backgroundColor: c.tint }]}>
                 <Icon name="check" color={c.tintInk} size={16} />
                 <Muted style={{ color: c.tintInk, flex: 1, fontSize: 12 }}>
-                  If that email is on an account, we&apos;ve sent a reset link. Check your inbox.
+                  If that email is on an account, we&apos;ve sent a reset code. Check your inbox.
                 </Muted>
               </View>
               {devToken ? (
@@ -89,7 +89,7 @@ export default function ForgotPassword() {
                 />
               </GlassView>
               {error ? <Body style={{ color: c.danger, marginTop: 12, fontSize: 13.5 }}>{error}</Body> : null}
-              <Button label="Send reset link" icon="arrow-right" onPress={onSubmit} loading={busy} style={{ marginTop: 16 }} />
+              <Button label="Send reset code" icon="arrow-right" onPress={onSubmit} loading={busy} style={{ marginTop: 16 }} />
             </>
           )}
         </View>

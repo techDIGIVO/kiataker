@@ -16,8 +16,13 @@ import {
   MeDocumentSchema,
   MeNoticeSchema,
   MeSessionSchema,
-  AgreementSchema,
-  type Agreement,
+  AcceptedAgreementSchema,
+  MeDecisionSchema,
+  SettleDecisionResultSchema,
+  type AcceptedAgreement,
+  type MeDecision,
+  type SettleDecisionResult,
+  type ReportSomething,
   type MeSession,
   type Action,
   type ActionSummary,
@@ -75,15 +80,6 @@ export const authApi = {
 
   me: async (): Promise<Me> => MeSchema.parse(await api.get("/auth/me")),
 
-  /** Terms of Use + Realty Mandate acceptance panels for this landlord (ACC-S3). */
-  agreements: async (): Promise<Agreement[]> =>
-    z.array(AgreementSchema).parse(await api.get("/account/agreements")),
-
-  /** Record acceptance of one panel's versions in a single step (ACC-02, idempotent). */
-  acceptAgreement: async (versionIds: string[]): Promise<void> => {
-    await api.post("/account/agreements", { termsVersionIds: versionIds, channel: "app" });
-  },
-
   /** Revoke this device's session server-side (SI-APP-08). Best-effort, no auth needed. */
   logout: async (refreshToken: string): Promise<void> => {
     await api.post("/auth/logout", { refreshToken }, { auth: false });
@@ -119,6 +115,9 @@ export const meApi = {
     z.array(MeDocumentSchema).parse(await api.get("/me/documents")),
   notices: async (): Promise<MeNotice[]> =>
     z.array(MeNoticeSchema).parse(await api.get("/me/notices")),
+  /** The Terms of Use and Realty Mandates accepted, with their Acceptance Records (read-only). */
+  agreements: async (): Promise<AcceptedAgreement[]> =>
+    z.array(AcceptedAgreementSchema).parse(await api.get("/me/agreements")),
   sessions: async (): Promise<MeSession[]> =>
     z.array(MeSessionSchema).parse(await api.get("/me/sessions")),
   revokeSession: (id: string) => api.del(`/me/sessions/${encodeURIComponent(id)}`),
@@ -135,35 +134,16 @@ export const pushApi = {
   unregister: (token: string) => api.del(`/me/push-devices/${encodeURIComponent(token)}`),
 };
 
-export interface ReportIssueInput {
-  propertyId: string;
-  category: string;
-  description: string;
-  urgency?: "LOW" | "NORMAL" | "URGENT";
-}
-
-export const issuesApi = {
-  /** Report a maintenance issue. Idempotent by key, so an offline capture syncs safely. */
-  report: (input: ReportIssueInput, idempotencyKey: string) =>
-    api.post<{ id: string }>("/issues", input, { idempotencyKey }),
+/** The decisions the chat shows, settled by the same commands (ACT-14). */
+export const decisionsApi = {
+  list: async (): Promise<MeDecision[]> => z.array(MeDecisionSchema).parse(await api.get("/me/decisions")),
+  settle: async (key: string, input: { choice: string; amountNaira?: number; paidOn?: string }): Promise<SettleDecisionResult> =>
+    SettleDecisionResultSchema.parse(await api.post(`/me/decisions/${encodeURIComponent(key)}`, input)),
 };
 
-const CheckoutResultSchema = z.object({
-  reference: z.string(),
-  status: z.string(),
-  mode: z.string(),
-  amountKobo: z.string(),
-  feeKobo: z.string(),
-  netKobo: z.string(),
-  authorizationUrl: z.string(),
-});
-export type CheckoutResult = z.infer<typeof CheckoutResultSchema>;
+export type ReportInput = ReportSomething;
 
-export const paymentsApi = {
-  /**
-   * Raise a hosted checkout for a tenancy's oldest unpaid charge (BP-07: no in-app
-   * custody — the app opens/forwards the returned hosted pay link, never captures cards).
-   */
-  checkout: async (tenancyId: string): Promise<CheckoutResult> =>
-    CheckoutResultSchema.parse(await api.post("/payments/checkout", { tenancyId })),
+export const reportsApi = {
+  /** Report something: opens a case for our team. Idempotent by key, so an offline capture syncs once. */
+  report: (input: ReportInput, idempotencyKey: string) => api.post<{ received: true }>("/me/reports", input, { idempotencyKey }),
 };

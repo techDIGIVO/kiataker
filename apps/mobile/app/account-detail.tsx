@@ -1,11 +1,10 @@
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { useRouter, type Href } from "expo-router";
+import { useRouter } from "expo-router";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useTheme } from "@/theme/theme-context";
 import { font } from "@/theme/tokens";
 import { Screen, Avatar } from "@/ui/screen";
-import { Body, Button, Card, Muted, SectionLabel } from "@/ui/primitives";
-import { ListCard, Row } from "@/ui/list";
+import { Body, Card, Muted, SectionLabel } from "@/ui/primitives";
 import { Icon } from "@/ui/icon";
 
 export default function AccountDetail() {
@@ -28,27 +27,20 @@ export default function AccountDetail() {
           <Body style={{ fontFamily: font.headingBold, fontSize: 19, color: c.ink, marginTop: 10 }}>{name}</Body>
           <View style={styles.chips}>
             <Chip label="Landlord" />
-            <Chip label="Tier 3" accent />
           </View>
         </View>
 
         <SectionLabel>Profile</SectionLabel>
         <Card>
           <Prow k="Display name" v={name} first />
-          <Prow k="WhatsApp" v="+234 802 ••• 190" />
-          <Prow k="Email" v="b•••@gmail.com" />
-          <Prow k="Member since" v="Aug 2026" />
+          <Prow k="WhatsApp" v={me?.maskedPhone ?? "Not on record"} />
+          <Prow k="Email" v={me?.maskedEmail ?? "Not on record"} />
+          {me?.memberSince ? <Prow k="Member since" v={new Date(me.memberSince).toLocaleDateString(undefined, { month: "short", year: "numeric" })} /> : null}
         </Card>
 
-        <View style={{ marginTop: 16 }}>
-          <SectionLabel>Account</SectionLabel>
-          <ListCard>
-            <Row icon="gauge" iconTone="ok" title="Account limits" subtitle="Tier 3 · full access" onPress={() => {}} />
-            <Row icon="receipt" iconTone="info" title="Transactions" subtitle="Payments and receipts" onPress={() => {}} last />
-          </ListCard>
-        </View>
-
-        <Button label="Edit profile" variant="outline" icon="pencil" onPress={() => router.push("/edit-profile" as Href)} style={{ marginTop: 18 }} />
+        <Muted style={{ marginTop: 14, fontSize: 12, lineHeight: 18 }}>
+          To change your name, phone number or email, message Kiana on WhatsApp or in the website chat and type Settings.
+        </Muted>
       </ScrollView>
     </Screen>
   );

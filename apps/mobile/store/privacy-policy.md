@@ -21,7 +21,7 @@ We collect only what the app needs to work.
 - **Your device for notifications:** a push notification token for the device you install the app
   on, so we can tell you when a decision is waiting. Notifications never contain private detail such
   as a tenant's name or an amount.
-- **Your property records:** the properties, tenancies, rent charges, documents, notices and issues
+- **Your property records:** the properties, tenancies, rent charges, documents, notices and reports
   you create or that are recorded for you. This is the content of the service.
 - **Security and audit information:** sign-in events and the actions taken on your account, kept so
   that your account is secure and so we can meet our legal accountability duties.
@@ -33,8 +33,8 @@ or third-party analytics or tracking software. The app contains no advertising i
 
 - We do not sell your data.
 - We do not share your data with third parties for their own marketing.
-- We do not hold your money. When you collect rent, the app opens a payment page operated by our
-  licensed payment provider; your card and bank details are entered there, not in Kiataker.
+- The app never asks for your card or bank details, and takes no payments. Rent goes straight to your
+  account.
 
 ## Why we are allowed to use your data (NDPA lawful basis)
 

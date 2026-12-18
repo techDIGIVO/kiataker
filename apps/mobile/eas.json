@@ -17,7 +17,7 @@
       "channel": "preview",
       "android": { "buildType": "apk" },
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://staging-api.kiataker.ng"
+        "EXPO_PUBLIC_API_BASE_URL": "https://kiataker-api.onrender.com"
       }
     },
     "production": {

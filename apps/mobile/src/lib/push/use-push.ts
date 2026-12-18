@@ -37,7 +37,12 @@ export function PushBootstrap() {
   }, [router]);
 
   useEffect(() => {
-    if (status !== "signedIn" || done.current || Platform.OS === "web") return;
+    // Sign-out unregisters this device, so the next sign-in registers it again.
+    if (status !== "signedIn") {
+      done.current = false;
+      return;
+    }
+    if (done.current || Platform.OS === "web") return;
     done.current = true;
     (async () => {
       try {

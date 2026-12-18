@@ -8,7 +8,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Platform } from "react-native";
 import type { Me } from "@kiataker/contracts";
 import { authApi, type OtpChannel } from "../api/endpoints";
-import { setForcedSignOutHandler } from "../api/client";
+import { ApiError, setForcedSignOutHandler } from "../api/client";
+import { queryClient } from "../query/client";
 import { unregisterPushDevice } from "../push/push-token";
 import { loadTokens, saveTokens, clearTokens } from "./token-storage";
 
@@ -59,6 +60,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
     await clearTokens();
+    // Nothing from this account stays on the device for whoever signs in next.
+    queryClient.clear();
     if (mounted.current) {
       setMe(null);
       setStatus("signedOut");
@@ -79,7 +82,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setMe(profile);
           setStatus("signedIn");
         }
-      } catch {
+      } catch (e) {
+        // Offline at launch: keep the session; the screens show their offline state and retry.
+        if (e instanceof ApiError && e.isOffline) {
+          if (mounted.current) setStatus("signedIn");
+          return;
+        }
         await clearTokens();
         if (mounted.current) setStatus("signedOut");
       }
@@ -89,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // A failed refresh deep in the app forces sign-out.
   useEffect(() => {
     setForcedSignOutHandler(() => {
+      queryClient.clear();
       if (mounted.current) {
         setMe(null);
         setStatus("signedOut");

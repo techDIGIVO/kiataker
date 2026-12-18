@@ -2,6 +2,17 @@ import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { NdpaService } from "../ndpa/ndpa.service.js";
 import { NotFound } from "../../common/errors/domain-errors.js";
+import { TERMS_OF_USE, REALTY_MANDATE, REALTY_MANDATE_LETTING, type LegalText, type AcceptedAgreement } from "@kiataker/contracts";
+
+/** A unit is named by its label and address, never its reference (KO-RUL-02). */
+const label = (p: { unit: string | null; addressRaw: string }) => (p.unit ? `${p.unit}, ${p.addressRaw}` : p.addressRaw);
+/** Every tenant on a shared tenancy, in order. */
+const tenantNames = (participants: { tenantProfile: { name: string } | null }[]) => {
+  const names = participants.map((x) => x.tenantProfile?.name).filter((n): n is string => !!n);
+  return names.length ? names.join(", ") : null;
+};
+/** An address on record as a Property File, before its first unit, is listed by this id. */
+const ADDRESS_ID = "address:";
 
 /**
  * Landlord self-service read models for the mobile app. Every query is scoped to
@@ -23,6 +34,51 @@ export class MeService {
    */
   async deleteAccount(participantId: string) {
     return this.ndpa.eraseSelf(participantId);
+  }
+
+  /**
+   * The landlord's acceptances on record (Information): each Terms of Use for a Property File and each
+   * Realty Mandate for a tenancy or letting, with its Acceptance Record and the full text accepted.
+   */
+  async agreements(participantId: string): Promise<AcceptedAgreement[]> {
+    const rows = await this.prisma.termsAcceptance.findMany({
+      where: { participantId },
+      include: { versions: { include: { termsVersion: { include: { document: true } } } } },
+      orderBy: { acceptedAt: "desc" },
+      take: 200,
+    });
+    const docs: LegalText[] = [REALTY_MANDATE_LETTING, REALTY_MANDATE, TERMS_OF_USE];
+    const out: AcceptedAgreement[] = [];
+    for (const a of rows) {
+      const r = (a.record as Record<string, unknown> | null) ?? {};
+      const kind = a.versions[0]?.termsVersion.document.kind;
+      if (kind !== "TERMS_OF_USE" && kind !== "MANDATE") continue; // e.g. a privacy notice acknowledgement
+      const doc = docs.find((d) => d.title === r.document) ?? docs.find((d) => d.kind === kind)!;
+      const fill = (s: string) =>
+        s
+          .replace(/\[Landlord name\]/g, String(r.landlord ?? "the Landlord"))
+          .replace(/\[(Terms|Mandate) version\]/g, String(r.version ?? doc.version))
+          .replace(/\[WhatsApp or the Kiataker (app|application)\]/g, String(r.channel ?? "WhatsApp"));
+      const strings = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+      out.push({
+        id: a.id,
+        kind,
+        title: doc.title,
+        version: String(r.version ?? doc.version),
+        company: String(r.issuedBy ?? doc.company),
+        acceptedAt: a.acceptedAt.toISOString(),
+        dated: typeof r.dated === "string" ? r.dated : null,
+        channel: typeof r.channel === "string" ? r.channel : a.channel === "WEBSITE_CHAT" ? "Website chat" : a.channel === "WHATSAPP" ? "WhatsApp" : a.channel,
+        address: typeof r.address === "string" ? r.address : null,
+        unit: typeof r.unit === "string" ? r.unit : null,
+        tenants: strings(r.tenants),
+        covers: Array.isArray(r.covers) ? (r.covers as { address: string; unit?: string; tenants?: string[] }[]) : [],
+        preamble: fill(doc.preamble),
+        sections: doc.sections.map((s) => ({ heading: s.heading, body: fill(s.body) })),
+        privacy: doc.privacy ?? null,
+      });
+    }
+    return out;
   }
 
   /** The caller's active sessions for the Devices screen (SI-APP-08). */
@@ -58,10 +114,19 @@ export class MeService {
     return [...new Set(links.map((l) => l.propertyId))];
   }
 
+  /** Property Files on record at an address with no unit yet (the Terms accepted, units come with a tenancy). */
+  private async addressFilesWithoutUnits(landlordId: string) {
+    const files = await this.prisma.building.findMany({ where: { landlordId, termsAcceptanceId: { not: null } }, include: { _count: { select: { units: true } } }, orderBy: { createdAt: "desc" } });
+    return files
+      .filter((b) => b._count.units === 0)
+      .map((b) => ({ id: `${ADDRESS_ID}${b.reference}`, reference: b.reference, address: b.addressRaw, use: "No unit yet", building: null, unit: null, isUnit: false, state: "ON_RECORD", tenancies: 0, overdue: 0 }));
+  }
+
   /** The landlord's properties, each with its tenancy count and any overdue rent. */
   async properties(landlordId: string) {
     const ids = await this.propertyIdsFor(landlordId);
-    if (ids.length === 0) return [];
+    const addressFiles = await this.addressFilesWithoutUnits(landlordId);
+    if (ids.length === 0) return addressFiles;
 
     const [props, tenancies] = await Promise.all([
       this.prisma.property.findMany({ where: { id: { in: ids } }, orderBy: { createdAt: "desc" } }),
@@ -86,7 +151,7 @@ export class MeService {
       if (pid) overdueByProp.set(pid, (overdueByProp.get(pid) ?? 0) + 1);
     }
 
-    return props.map((p) => ({
+    return [...addressFiles, ...props.map((p) => ({
       id: p.id,
       reference: p.reference,
       address: p.addressRaw,
@@ -97,7 +162,7 @@ export class MeService {
       state: p.state,
       tenancies: countByProp.get(p.id) ?? 0,
       overdue: overdueByProp.get(p.id) ?? 0,
-    }));
+    }))];
   }
 
   /** The landlord's tenancies across every property. */
@@ -115,8 +180,8 @@ export class MeService {
     });
     return tenancies.map((t) => ({
       id: t.id,
-      property: `${t.property.reference} · ${t.property.addressRaw}`,
-      tenant: t.participants[0]?.tenantProfile?.name ?? null,
+      property: label(t.property),
+      tenant: tenantNames(t.participants),
       status: t.status,
       rentConfirmation: (t.rentPosition !== "PENDING" ? "confirmed" : "not_confirmed") as "confirmed" | "not_confirmed",
       rentKobo: t.terms[0] ? t.terms[0].rentKobo.toString() : null,
@@ -128,6 +193,11 @@ export class MeService {
 
   /** One property with its tenancies and recent timeline — scoped to the landlord. */
   async propertyDetail(landlordId: string, propertyId: string) {
+    if (propertyId.startsWith(ADDRESS_ID)) {
+      const file = (await this.addressFilesWithoutUnits(landlordId)).find((f) => f.id === propertyId);
+      if (!file) throw new NotFound("Property not found");
+      return { ...file, buildingUse: "", tenancies: [], timeline: [] };
+    }
     const link = await this.prisma.propertyParticipant.findFirst({
       where: { participantId: landlordId, propertyId },
     });
@@ -164,8 +234,8 @@ export class MeService {
       unit: property.unit,
       tenancies: tenancies.map((t) => ({
         id: t.id,
-        property: `${t.property.reference} · ${t.property.addressRaw}`,
-        tenant: t.participants[0]?.tenantProfile?.name ?? null,
+        property: label(t.property),
+        tenant: tenantNames(t.participants),
         status: t.status,
         rentConfirmation: (t.rentPosition !== "PENDING" ? "confirmed" : "not_confirmed") as "confirmed" | "not_confirmed",
         rentKobo: t.terms[0] ? t.terms[0].rentKobo.toString() : null,
@@ -183,7 +253,7 @@ export class MeService {
     if (ids.length === 0) return [];
     const [tenancies, props] = await Promise.all([
       this.prisma.tenancy.findMany({ where: { propertyId: { in: ids } }, select: { id: true, propertyId: true } }),
-      this.prisma.property.findMany({ where: { id: { in: ids } }, select: { id: true, reference: true, addressRaw: true } }),
+      this.prisma.property.findMany({ where: { id: { in: ids } }, select: { id: true, unit: true, addressRaw: true } }),
     ]);
     const tenancyIds = tenancies.map((t) => t.id);
     if (tenancyIds.length === 0) return [];
@@ -194,7 +264,7 @@ export class MeService {
       take: 100,
     });
     const tenancyToProp = new Map(tenancies.map((t) => [t.id, t.propertyId]));
-    const propLabel = new Map(props.map((p) => [p.id, `${p.reference} · ${p.addressRaw}`]));
+    const propLabel = new Map(props.map((p) => [p.id, label(p)]));
     return docs.map((d) => ({
       id: d.id,
       reference: d.reference,
@@ -214,9 +284,9 @@ export class MeService {
     if (ids.length === 0) return [];
     const [notices, props] = await Promise.all([
       this.prisma.notice.findMany({ where: { propertyId: { in: ids } }, include: { recipients: true }, orderBy: { createdAt: "desc" }, take: 100 }),
-      this.prisma.property.findMany({ where: { id: { in: ids } }, select: { id: true, reference: true, addressRaw: true } }),
+      this.prisma.property.findMany({ where: { id: { in: ids } }, select: { id: true, unit: true, addressRaw: true } }),
     ]);
-    const propLabel = new Map(props.map((p) => [p.id, `${p.reference} · ${p.addressRaw}`]));
+    const propLabel = new Map(props.map((p) => [p.id, label(p)]));
     return notices.map((n) => {
       const r = n.recipients[0];
       return {
@@ -243,7 +313,7 @@ const UNIT_USE: Record<string, string> = {
 const BUILDING_USE: Record<string, string> = {
   RESIDENTIAL: "Residential",
   COMMERCIAL: "Commercial",
-  MIXED_USE: "Mixed-use",
+  MIXED_USE: "Homes and business",
 };
 
 function useLabel(buildingUse: string, unitUse: string | null): string {

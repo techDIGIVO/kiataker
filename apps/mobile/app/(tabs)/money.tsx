@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { Linking, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { useRouter, type Href } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
 import type { StatementRow } from "@kiataker/contracts";
-import { meApi, paymentsApi } from "@/lib/api/endpoints";
+import { meApi } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/client";
 import { fmtNaira, fmtNairaShort, humanStatus } from "@/lib/format";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -17,19 +17,10 @@ export default function Money() {
   const { me } = useAuth();
   const { colors: c } = useTheme();
   const q = useQuery({ queryKey: ["me", "statement"], queryFn: meApi.statement });
-  const [payLink, setPayLink] = useState<string | null>(null);
-
-  const checkout = useMutation({
-    mutationFn: (tenancyId: string) => paymentsApi.checkout(tenancyId),
-    onSuccess: (res) => {
-      setPayLink(res.authorizationUrl);
-      Linking.openURL(res.authorizationUrl).catch(() => {});
-    },
-  });
+  const router = useRouter();
 
   const s = q.data;
   const outstanding = s ? safeBig(s.totals.outstandingKobo) : 0n;
-  const firstOutstanding = s?.tenancies.find((r) => safeBig(r.outstandingKobo) > 0n);
 
   return (
     <Screen>
@@ -45,15 +36,15 @@ export default function Money() {
           <Hero>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
               <Icon name="piggy" color="#fff" size={14} />
-              <Body style={{ fontFamily: font.bodySemi, fontSize: 11, color: "#fff", opacity: 0.95 }}>Net to you, after fees</Body>
+              <Body style={{ fontFamily: font.bodySemi, fontSize: 11, color: "#fff", opacity: 0.95 }}>Rent received</Body>
             </View>
-            <Body style={{ fontFamily: font.headingBold, fontSize: 29, lineHeight: 36, color: "#fff", marginTop: 4 }}>{fmtNaira(s.totals.netToLandlordKobo)}</Body>
-            <Body style={{ fontSize: 11, color: "#fff", opacity: 0.88, marginTop: 3 }}>Kiataker never holds your money. Tenants pay you direct.</Body>
+            <Body style={{ fontFamily: font.headingBold, fontSize: 29, lineHeight: 36, color: "#fff", marginTop: 4 }}>{fmtNaira(s.totals.collectedKobo)}</Body>
+            <Body style={{ fontSize: 11, color: "#fff", opacity: 0.88, marginTop: 3 }}>Rent goes straight to your account. We record each payment.</Body>
           </Hero>
 
           <View style={styles.tiles}>
-            <MoneyTile label="Charged" value={fmtNairaShort(s.totals.chargedKobo)} />
-            <MoneyTile label="Collected" value={fmtNairaShort(s.totals.collectedKobo)} tone="ok" />
+            <MoneyTile label="Due so far" value={fmtNairaShort(s.totals.chargedKobo)} />
+            <MoneyTile label="Received" value={fmtNairaShort(s.totals.collectedKobo)} tone="ok" />
             <MoneyTile label="Outstanding" value={fmtNairaShort(s.totals.outstandingKobo)} tone={outstanding > 0n ? "warn" : undefined} />
           </View>
 
@@ -91,23 +82,10 @@ export default function Money() {
             ) : null}
           </View>
 
-          {outstanding > 0n && firstOutstanding ? (
+          {outstanding > 0n ? (
             <>
-              <Button label={`Collect overdue rent · ${fmtNaira(s.totals.outstandingKobo)}`} icon="zap" onPress={() => checkout.mutate(firstOutstanding.tenancyId)} loading={checkout.isPending} style={{ marginTop: 16 }} />
-              {checkout.isError ? (
-                <Body style={{ color: c.danger, textAlign: "center", marginTop: 8, fontSize: 13 }}>{checkout.error instanceof ApiError ? checkout.error.message : "Couldn't raise the checkout."}</Body>
-              ) : (
-                <Muted style={{ textAlign: "center", marginTop: 8, fontSize: 11 }}>Opens a secure hosted checkout you forward to the tenant.</Muted>
-              )}
-              {payLink ? (
-                <View style={[styles.linkCard, { backgroundColor: c.tint }]}>
-                  <Icon name="link" color={c.tintInk} size={17} />
-                  <View style={{ flex: 1 }}>
-                    <Body style={{ fontFamily: font.bodySemi, fontSize: 13, color: c.tintInk }}>Pay link ready</Body>
-                    <Muted numberOfLines={1} style={{ color: c.tintInk }}>{payLink}</Muted>
-                  </View>
-                </View>
-              ) : null}
+              <Button label="Review overdue rent" icon="zap" onPress={() => router.push("/" as Href)} style={{ marginTop: 16 }} />
+              <Muted style={{ textAlign: "center", marginTop: 8, fontSize: 11 }}>Overdue rent is a decision: confirm a payment, give more time or issue a notice.</Muted>
             </>
           ) : (
             <View style={[styles.allPaid, { backgroundColor: c.tint }]}>
@@ -129,8 +107,8 @@ function RightAmount({ row }: { row: StatementRow }) {
   const out = safeBig(row.outstandingKobo);
   return (
     <View style={{ alignItems: "flex-end" }}>
-      <Body style={{ fontFamily: font.headingBold, fontSize: 13, color: out > 0n ? c.danger : c.ink3 }}>{fmtNaira(out > 0n ? row.outstandingKobo : row.netToLandlordKobo)}</Body>
-      {out > 0n ? <Tag label={humanStatus(row.status)} tone={statusTone(row.status)} /> : <Tag label="Collected" tone="ok" />}
+      <Body style={{ fontFamily: font.headingBold, fontSize: 13, color: out > 0n ? c.danger : c.ink3 }}>{fmtNaira(out > 0n ? row.outstandingKobo : row.collectedKobo)}</Body>
+      {out > 0n ? <Tag label={humanStatus(row.status)} tone={statusTone(row.status)} /> : <Tag label="Received" tone="ok" />}
     </View>
   );
 }
@@ -158,7 +136,6 @@ function safeBig(s: string): bigint {
 const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 18, paddingBottom: 110 },
   tiles: { flexDirection: "row", gap: 8, marginTop: 12 },
-  linkCard: { flexDirection: "row", gap: 9, alignItems: "center", borderRadius: 14, padding: 12, marginTop: 12 },
   note: { flexDirection: "row", gap: 9, alignItems: "flex-start", borderRadius: 14, padding: 12, marginTop: 10, borderWidth: 1 },
   allPaid: { flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", borderRadius: 14, padding: 13, marginTop: 16 },
 });
