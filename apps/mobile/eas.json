@@ -31,9 +31,11 @@
   "submit": {
     "production": {
       "ios": {
-        "appleId": "REPLACE_WITH_APPLE_ID_EMAIL",
-        "ascAppId": "REPLACE_WITH_APP_STORE_CONNECT_APP_ID",
-        "appleTeamId": "REPLACE_WITH_APPLE_TEAM_ID"
+        "ascAppId": "6850308793",
+        "appleTeamId": "KR463AK537",
+        "ascApiKeyPath": "./asc-api-key.p8",
+        "ascApiKeyId": "9XNXVM5J2A",
+        "ascApiKeyIssuerId": "560db486-1fd9-4348-b94d-45ddbb013de5"
       },
       "android": {
         "serviceAccountKeyPath": "./play-service-account.json",
