@@ -113,7 +113,7 @@ function errText(e: unknown): string {
 }
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 18, paddingBottom: 110 },
+  scroll: { paddingHorizontal: 18, paddingBottom: 170 },
   tiles: { flexDirection: "row", gap: 8, marginTop: 8 },
   banner: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 14, padding: 11, marginTop: 12 },
 });

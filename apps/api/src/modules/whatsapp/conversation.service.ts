@@ -45,9 +45,12 @@ interface Inbound {
  * commands as the app. The AI converses; it never decides (BP-11, SECU-13). Signing, payee
  * changes and higher-risk approvals hand off to a secure page (not built into this flow yet).
  */
-/** Website chat sessions are addressed "web:<session id>"; everything else is a WhatsApp number. */
-export function channelOf(address: string): "whatsapp" | "web" {
-  return address.startsWith("web:") ? "web" : "whatsapp";
+/**
+ * Website chat sessions are addressed "web:<session id>"; the Kiataker app "app:u:<participant id>"
+ * when signed in and "app:g:<session id>" before sign-in; everything else is a WhatsApp number.
+ */
+export function channelOf(address: string): "whatsapp" | "web" | "app" {
+  return address.startsWith("web:") ? "web" : address.startsWith("app:") ? "app" : "whatsapp";
 }
 
 @Injectable()
@@ -78,8 +81,8 @@ export class ConversationService {
   ) {}
 
   /**
-   * Handle one inbound message. `address` is the WhatsApp number, or "web:<session id>" for the
-   * chat on the website. With a Claude key configured the conversational agent answers; without
+   * Handle one inbound message. `address` is the WhatsApp number, "web:<session id>" for the chat
+   * on the website, or an "app:" address for the Kiataker app. With a Claude key configured the conversational agent answers; without
    * one, the deterministic guided flows below do.
    */
   async handle(address: string, input: Inbound, meta: ChatMeta = {}): Promise<{ messages: OutMsg[] }> {
@@ -93,8 +96,10 @@ export class ConversationService {
     if (ref) await this.agent.tagAcquisition(channelOf(address), address, ref[1]!);
 
     // The whole channel fails closed behind its control (BP-08). Nothing runs when it's off.
-    if (!(await this.controls.isEnabled("channel.whatsapp"))) {
-      const text = "Kiataker on WhatsApp is temporarily unavailable. Please try again shortly.";
+    // The app has its own switch, so it can be paused without touching WhatsApp.
+    const app = channelOf(address) === "app";
+    if (!(await this.controls.isEnabled(app ? "channel.app" : "channel.whatsapp"))) {
+      const text = app ? "Chat in the app is temporarily unavailable. Please try again shortly." : "Kiataker on WhatsApp is temporarily unavailable. Please try again shortly.";
       await this.log(address, "out", text);
       return { messages: [{ type: "text", text }] };
     }
@@ -1102,7 +1107,7 @@ export class ConversationService {
   }
 
   private async resolveParticipant(address: string): Promise<{ participant: { id: string; displayName: string }; isNew: boolean }> {
-    if (channelOf(address) === "web") return this.resolveWebParticipant(address);
+    if (channelOf(address) !== "whatsapp") return this.resolveSessionParticipant(address);
     const valueHash = this.crypto.valueHash(address);
     const contact = await this.prisma.contactPoint.findUnique({ where: { channel_valueHash: { channel: "WHATSAPP", valueHash } }, include: { participant: true } });
     if (contact) return { participant: contact.participant, isNew: false };
@@ -1115,16 +1120,17 @@ export class ConversationService {
     return { participant, isNew: true };
   }
 
-  /** A website visitor: the browser session is the identity; no contact point is claimed. */
-  private async resolveWebParticipant(address: string): Promise<{ participant: { id: string; displayName: string }; isNew: boolean }> {
-    const session = await this.prisma.conversationSession.findUnique({ where: { channel_address: { channel: "web", address } } });
+  /** A website or app visitor: the chat session is the identity; no contact point is claimed. */
+  private async resolveSessionParticipant(address: string): Promise<{ participant: { id: string; displayName: string }; isNew: boolean }> {
+    const channel = channelOf(address);
+    const session = await this.prisma.conversationSession.findUnique({ where: { channel_address: { channel, address } } });
     if (session?.participantId) {
       const existing = await this.prisma.participant.findUnique({ where: { id: session.participantId } });
       if (existing) return { participant: existing, isNew: false };
     }
     const participant = await this.prisma.$transaction(async (tx) => {
       const p = await tx.participant.create({ data: { displayName: "Landlord", kind: "LANDLORD", status: "ACTIVE" } });
-      await tx.landlordProfile.create({ data: { participantId: p.id, channel: "web", data: {} } });
+      await tx.landlordProfile.create({ data: { participantId: p.id, channel, data: {} } });
       return p;
     });
     await this.setSession(address, participant.id, null, null, {});

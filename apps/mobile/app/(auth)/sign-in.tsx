@@ -89,6 +89,8 @@ export default function SignIn() {
             <Body style={{ color: c.tintInk, fontFamily: font.bodySemi, fontSize: 13 }}>Use password instead</Body>
           </Pressable>
 
+          <Button label="New to Kiataker? Chat with Kiana" icon="chat" variant="outline" onPress={() => router.push("/kiana")} style={{ marginTop: 16 }} />
+
           <View style={[styles.note, { backgroundColor: c.tint }]}>
             <Icon name="lock" color={c.tintInk} size={16} />
             <Muted style={{ color: c.tintInk, flex: 1, fontSize: 11 }}>We never ask for your card details.</Muted>

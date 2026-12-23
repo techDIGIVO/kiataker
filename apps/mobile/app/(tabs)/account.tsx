@@ -170,7 +170,7 @@ function hostOf(): string {
 const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 18, paddingTop: 6, paddingBottom: 8 },
   iconbtn: { width: 42, height: 42, alignItems: "center", justifyContent: "center" },
-  scroll: { paddingHorizontal: 18, paddingBottom: 110 },
+  scroll: { paddingHorizontal: 18, paddingBottom: 170 },
   themerow: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 16, padding: 13 },
   rd: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   lockrow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11, paddingHorizontal: 13 },

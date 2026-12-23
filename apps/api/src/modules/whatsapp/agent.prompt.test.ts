@@ -83,3 +83,22 @@ describe("onboarding context", () => {
     expect(ctx).not.toMatch(/welcome them to the meeting/i);
   });
 });
+
+describe("app channel", () => {
+  it("tells a signed-in app landlord's agent not to ask who they are", () => {
+    const ctx = buildAgentContext({ channel: "app", signedIn: true }, new Date());
+    expect(ctx).toContain("The Kiataker app. They are signed in");
+    expect(ctx).not.toContain("before sign-in");
+  });
+
+  it("points a visitor before sign-in who already uses Kiataker to sign in, not to set up again", () => {
+    const ctx = buildAgentContext({ channel: "app" }, new Date());
+    expect(ctx).toContain("The Kiataker app, before sign-in");
+    expect(ctx).toContain("do not set them up again here");
+  });
+
+  it("says the history spans channels only when it does", () => {
+    expect(buildAgentContext({ channel: "app", signedIn: true, elsewhere: true }, new Date())).toContain("It is one conversation with the same landlord");
+    expect(buildAgentContext({ channel: "whatsapp", phone: "2348030000002" }, new Date())).not.toContain("one conversation with the same landlord");
+  });
+});

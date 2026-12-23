@@ -22,7 +22,7 @@ import {
 } from "./agent-choices.js";
 import type { OutMsg } from "./conversation.service.js";
 
-export type ChatChannel = "whatsapp" | "web";
+export type ChatChannel = "whatsapp" | "web" | "app";
 
 /** Who is on the other end of an acceptance: recorded with it as evidence (ACC-02). */
 export interface ChatMeta {
@@ -384,7 +384,9 @@ export class AgentService {
 
     else if (parseChoiceReplyId(input.replyId)) justRecorded = "They tapped an option from an earlier message. It recorded nothing. Say \"That option is from an earlier message. Here's where we are now.\" and carry on.";
 
-    const log = await this.prisma.messageLog.findMany({ where: { channel, address }, orderBy: { at: "desc" }, take: HISTORY_MESSAGES });
+    // One conversation per landlord: what they said on WhatsApp, the website or the app is all remembered.
+    const threads = participantId ? await this.conversations(participantId, { channel, address }) : [{ channel, address }];
+    const log = await this.prisma.messageLog.findMany({ where: { OR: threads }, orderBy: { at: "desc" }, take: HISTORY_MESSAGES });
     const turns = historyToTurns(log.reverse());
     if (turns.length === 0) turns.push({ role: "user", content: "Hello" });
     const messages: ApiMessage[] = turns.map((t) => ({ role: t.role, content: t.content }));
@@ -393,7 +395,7 @@ export class AgentService {
     // model's signed thinking blocks are bound to it. Tool results report what was saved.
     const event = await this.event();
     if (event) await this.setAcquisition(channel, address, { lga: event.lga, source: "cdc", place: event.title, event: true, at: new Date().toISOString() });
-    const context = buildAgentContext({ ...(await this.records(channel, address, participantId, state)), justRecorded, ...(event ? { event: { ...(event.cda ? { cda: event.cda } : {}) } } : {}) }, new Date());
+    const context = buildAgentContext({ ...(await this.records(channel, address, participantId, state)), justRecorded, ...(threads.length > 1 ? { elsewhere: true } : {}), ...(event ? { event: { ...(event.cda ? { cda: event.cda } : {}) } } : {}) }, new Date());
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       const res = await this.callClaude(cfg, context, messages);
       const content = res.content as ContentBlock[];
@@ -1050,8 +1052,8 @@ ${FOOTER}`;
   }
 
   /**
-   * A document to accept, on its acceptance screen (KO-RUL-11, KO-FW-36). On the website it is one
-   * panel over the chat: the summary, the version line, a link to the full text in sections, the
+   * A document to accept, on its acceptance screen (KO-RUL-11, KO-FW-36). On the website and in the
+   * app it is one panel over the chat: the summary, the version line, a link to the full text in sections, the
    * 18-or-over tick, Not now, I'm under 18 and Accept, enabled by the tick alone. The full text is
    * fetched by the panel (GET chat/web/document/:kind). WhatsApp will use a WhatsApp Flow; until
    * then it gets the summary, the page with the full text, and the buttons.
@@ -1060,7 +1062,7 @@ ${FOOTER}`;
     const buttons = options.map((o) => ({ id: choiceReplyId(key, o.id), title: o.label }));
     const link = key === "terms" || key === "terms_update" ? "Read the full Terms of Use" : key === "tenancy_mandate" || key === "mandate_update" ? "Read the full Realty Mandate" : "Read the full Letting Instructions and Mandate";
     const card = { kind: doc.kind, title: doc.title, version: doc.version, company: doc.company, summary: doc.summary, acceptLine: doc.acceptLine, privacy: doc.privacy ?? null, link };
-    if (channel === "web") return [{ type: "document", text, doc: card, buttons }];
+    if (channel !== "whatsapp") return [{ type: "document", text, doc: card, buttons }];
     const page = doc.kind === "TERMS_OF_USE" ? "kiataker.ng/terms" : "kiataker.ng/mandate";
     return [
       { type: "text", text: `*${doc.title}*\n\n${doc.summary}\n\n${link}: ${page}` },
@@ -1190,7 +1192,7 @@ ${FOOTER}`;
       document: doc.title,
       version: doc.version,
       dated: `${inWords(now)} at ${lagosTime(now)} Lagos time`,
-      channel: channel === "web" ? "Website chat" : "WhatsApp",
+      channel: channel === "web" ? "Website chat" : channel === "app" ? "Kiataker app" : "WhatsApp",
       address: particulars.address,
       ...(particulars.unit ? { unit: particulars.unit } : {}),
       ...(particulars.tenants ? { tenants: particulars.tenants } : {}),
@@ -1199,7 +1201,7 @@ ${FOOTER}`;
     const acc = await this.prisma.termsAcceptance.create({
       data: {
         participantId,
-        channel: channel === "web" ? "WEBSITE_CHAT" : "WHATSAPP",
+        channel: channel === "web" ? "WEBSITE_CHAT" : channel === "app" ? "APP_CHAT" : "WHATSAPP",
         ip: meta.ip?.slice(0, 64),
         device: meta.device?.slice(0, 300),
         record,
@@ -2213,9 +2215,33 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
   }
 
   /**
+   * Every conversation this landlord has had with Kiana, on any channel: the chat sessions that
+   * belong to them and their WhatsApp number. `current` is always included.
+   */
+  async conversations(participantId: string, current?: { channel: ChatChannel; address: string }): Promise<{ channel: ChatChannel; address: string }[]> {
+    const [sessions, numbers] = await Promise.all([
+      this.prisma.conversationSession.findMany({ where: { participantId }, select: { channel: true, address: true } }),
+      this.prisma.contactPoint.findMany({ where: { participantId, channel: "WHATSAPP" }, select: { valueEncrypted: true } }),
+    ]);
+    const out = new Map<string, { channel: ChatChannel; address: string }>();
+    const add = (channel: ChatChannel, address: string) => out.set(`${channel} ${address}`, { channel, address });
+    for (const s of sessions) add(s.channel as ChatChannel, s.address);
+    for (const n of numbers) {
+      try {
+        add("whatsapp", this.crypto.decrypt(n.valueEncrypted));
+      } catch {
+        /* an unreadable number has no conversation to add */
+      }
+    }
+    if (current) add(current.channel, current.address);
+    return [...out.values()];
+  }
+
+  /**
    * Create the landlord at the first thing worth recording (a greeting creates nothing, SI-WA-03).
-   * On WhatsApp the verified number is the identity. On the web the browser session is: the
-   * number they type is kept on the profile, unverified, and never claims a WhatsApp identity.
+   * On WhatsApp the verified number is the identity. On the web, and in the app before sign-in, the
+   * chat session is: the number they type is kept on the profile, unverified, and never claims a
+   * WhatsApp identity.
    * Nothing is accepted here: the Terms of Use are accepted in chat, on their own (ask_choice terms).
    * A field link the conversation started from is copied to the profile.
    */
@@ -2250,7 +2276,7 @@ ${FOOTER}`, buttons: choices.map((c) => ({ id: `qr:${c}`, title: c })) }];
         .filter(([k]) => !["consents", "lga_full", "duplicate_ok", "address_file", "route_keep", "tenancy", "property"].includes(k))
         .map(([k, v]) => [k, k === "unit" ? `${json<DraftUnit | null>(v, null)?.label ?? "?"} at ${json<DraftUnit | null>(v, null)?.address ?? "?"}` : k in CHOICE_QUESTIONS ? optionLabel(k as FixedChoiceKey, v) ?? v : v]),
     );
-    const base: AgentRecords = { channel, ...(channel === "whatsapp" ? { phone: address } : {}), draft };
+    const base: AgentRecords = { channel, ...(channel === "whatsapp" ? { phone: address } : {}), ...(address.startsWith("app:u:") ? { signedIn: true } : {}), draft };
     if (!participantId) return base;
     const [participant, profile, links, files] = await Promise.all([
       this.prisma.participant.findUnique({ where: { id: participantId } }),

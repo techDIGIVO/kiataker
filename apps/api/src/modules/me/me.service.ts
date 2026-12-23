@@ -68,7 +68,7 @@ export class MeService {
         company: String(r.issuedBy ?? doc.company),
         acceptedAt: a.acceptedAt.toISOString(),
         dated: typeof r.dated === "string" ? r.dated : null,
-        channel: typeof r.channel === "string" ? r.channel : a.channel === "WEBSITE_CHAT" ? "Website chat" : a.channel === "WHATSAPP" ? "WhatsApp" : a.channel,
+        channel: typeof r.channel === "string" ? r.channel : a.channel === "WEBSITE_CHAT" ? "Website chat" : a.channel === "APP_CHAT" ? "Kiataker app" : a.channel === "WHATSAPP" ? "WhatsApp" : a.channel,
         address: typeof r.address === "string" ? r.address : null,
         unit: typeof r.unit === "string" ? r.unit : null,
         tenants: strings(r.tenants),

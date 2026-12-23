@@ -11,6 +11,7 @@ import { authApi, type OtpChannel } from "../api/endpoints";
 import { ApiError, setForcedSignOutHandler } from "../api/client";
 import { queryClient } from "../query/client";
 import { unregisterPushDevice } from "../push/push-token";
+import { forgetGuestChat } from "../chat/kiana";
 import { loadTokens, saveTokens, clearTokens } from "./token-storage";
 
 type Status = "loading" | "signedOut" | "signedIn";
@@ -62,6 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await clearTokens();
     // Nothing from this account stays on the device for whoever signs in next.
     queryClient.clear();
+    await forgetGuestChat();
     if (mounted.current) {
       setMe(null);
       setStatus("signedOut");
@@ -114,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const verifyCode = useCallback(async (channel: OtpChannel, target: string, code: string) => {
     const pair = await authApi.verifyCode(channel, target, code, deviceLabel());
     await saveTokens({ accessToken: pair.accessToken, refreshToken: pair.refreshToken });
+    await forgetGuestChat();
     const profile = await authApi.me();
     if (mounted.current) {
       setMe(profile);
@@ -124,6 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInWithPassword = useCallback(async (email: string, password: string) => {
     const pair = await authApi.login(email, password, deviceLabel());
     await saveTokens({ accessToken: pair.accessToken, refreshToken: pair.refreshToken });
+    await forgetGuestChat();
     const profile = await authApi.me();
     if (mounted.current) {
       setMe(profile);

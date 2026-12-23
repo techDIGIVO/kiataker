@@ -73,6 +73,19 @@ export default function Decisions() {
           <Quick icon="folder" label="Documents" onPress={() => router.push("/documents" as Href)} />
         </View>
 
+        <Pressable onPress={() => router.push("/kiana" as Href)} accessibilityRole="button" accessibilityLabel="Chat with Kiana" style={{ marginTop: 14 }}>
+          <Card style={styles.kiana}>
+            <LinearGradient colors={GRAD} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.kianaMark}>
+              <Icon name="sparkles" color="#fff" size={20} />
+            </LinearGradient>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Heading style={{ fontSize: 14 }}>Chat with Kiana</Heading>
+              <Muted style={{ marginTop: 2 }}>Add a property, record a tenancy, or ask about your account.</Muted>
+            </View>
+            <Icon name="chevron-right" color={c.ink3} size={18} />
+          </Card>
+        </Pressable>
+
         {done ? (
           <View style={[styles.note, { backgroundColor: c.tint, marginTop: 14 }]}>
             <Icon name="check-circle" color={c.tintInk} size={16} />
@@ -231,10 +244,12 @@ function DecisionCard({ decision: d, onSettled }: { decision: MeDecision; onSett
 const styles = StyleSheet.create({
   appbar: { flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 18, paddingTop: 4, paddingBottom: 8 },
   iconbtn: { width: 42, height: 42, alignItems: "center", justifyContent: "center" },
-  scroll: { paddingHorizontal: 18, paddingBottom: 110 },
+  scroll: { paddingHorizontal: 18, paddingBottom: 170 },
   heroLbl: { flexDirection: "row", alignItems: "center", gap: 7 },
   quick: { flexDirection: "row", justifyContent: "space-between", gap: 6, marginTop: 14 },
   q: { flex: 1, alignItems: "center", gap: 8 },
+  kiana: { flexDirection: "row", alignItems: "center", gap: 12 },
+  kianaMark: { width: 44, height: 44, borderRadius: 15, alignItems: "center", justifyContent: "center" },
   qb: { width: 56, height: 56, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   cardTags: { flexDirection: "row", gap: 6, marginTop: 8, flexWrap: "wrap" },
   cardActions: { flexDirection: "row", gap: 8, marginTop: 11, flexWrap: "wrap" },

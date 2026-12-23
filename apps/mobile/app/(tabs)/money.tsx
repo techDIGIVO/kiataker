@@ -134,7 +134,7 @@ function safeBig(s: string): bigint {
 }
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 18, paddingBottom: 110 },
+  scroll: { paddingHorizontal: 18, paddingBottom: 170 },
   tiles: { flexDirection: "row", gap: 8, marginTop: 12 },
   note: { flexDirection: "row", gap: 9, alignItems: "flex-start", borderRadius: 14, padding: 12, marginTop: 10, borderWidth: 1 },
   allPaid: { flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", borderRadius: 14, padding: 13, marginTop: 16 },

@@ -3,6 +3,7 @@ import { WhatsAppController } from "./whatsapp.controller.js";
 import { AiAdminController } from "./ai-admin.controller.js";
 import { ChannelAdminController } from "./channel.controller.js";
 import { WebChatController } from "./web-chat.controller.js";
+import { AppChatController } from "./app-chat.controller.js";
 import { AgentService } from "./agent.service.js";
 import { DecisionService } from "./decisions.service.js";
 import { ConversationService } from "./conversation.service.js";
@@ -27,7 +28,7 @@ import { MeDecisionsController } from "./me-decisions.controller.js";
 
 @Module({
   imports: [PropertyModule, TenancyModule, ActionModule, NoticesModule, MaintenanceModule, PaymentsModule, DocumentsModule, ConditionModule, ScopeModule, NdpaModule, InformationModule, RentModule, PushModule],
-  controllers: [WhatsAppController, AiAdminController, ChannelAdminController, WebChatController, MeDecisionsController],
+  controllers: [WhatsAppController, AiAdminController, ChannelAdminController, WebChatController, AppChatController, MeDecisionsController],
   providers: [ConversationService, AgentService, DecisionService, MetaService, ChannelService, AiService, IntegrationsService],
 })
 export class WhatsAppModule {}
