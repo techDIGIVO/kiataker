@@ -1,4 +1,4 @@
-/** Floating glass pill tab bar — the active tab is a gradient bubble (icon only). */
+/** Floating glass pill tab bar — the active tab is a gradient bubble (icon only) — with Kiana's button above it. */
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
@@ -7,8 +7,10 @@ import { useRouter, type Href } from "expo-router";
 import { useTheme } from "@/theme/theme-context";
 import { font, gradient, radius } from "@/theme/tokens";
 import { Icon, type IconName } from "./icon";
+import { KianaFab } from "./kiana-fab";
 
 const GRAD = gradient as unknown as [string, string, string];
+const BAR_HEIGHT = 64;
 const TABS: Record<string, { icon: IconName; label: string; path: string }> = {
   index: { icon: "dashboard", label: "Home", path: "/" },
   portfolio: { icon: "building", label: "Portfolio", path: "/portfolio" },
@@ -31,6 +33,7 @@ export function FloatingTabBar({ state, navigation }: TabBarProps) {
   const router = useRouter();
   return (
     <View style={[styles.wrap, { bottom: Math.max(insets.bottom, 12) }]} pointerEvents="box-none">
+      <KianaFab bottom={BAR_HEIGHT + 12} />
       <BlurView intensity={30} tint={scheme === "dark" ? "dark" : "light"} style={[styles.bar, { backgroundColor: c.nav, borderColor: c.navline }]}>
         {state.routes.map((route, i) => {
           const t = TABS[route.name];
@@ -67,7 +70,7 @@ export function FloatingTabBar({ state, navigation }: TabBarProps) {
 
 const styles = StyleSheet.create({
   wrap: { position: "absolute", left: 16, right: 16 },
-  bar: { height: 64, borderRadius: radius.lg, borderWidth: 1, overflow: "hidden", flexDirection: "row", alignItems: "center", justifyContent: "space-around", paddingHorizontal: 8 },
+  bar: { height: BAR_HEIGHT, borderRadius: radius.lg, borderWidth: 1, overflow: "hidden", flexDirection: "row", alignItems: "center", justifyContent: "space-around", paddingHorizontal: 8 },
   item: { alignItems: "center", gap: 3, paddingVertical: 6, paddingHorizontal: 7 },
   on: { paddingVertical: 11, paddingHorizontal: 16, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   lbl: { fontFamily: font.bodySemi, fontSize: 9 },

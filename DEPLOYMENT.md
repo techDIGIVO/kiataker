@@ -96,5 +96,20 @@ conversation is also in the Support inbox.
   chat message (and the first page load) after a quiet spell takes 30 to 60 seconds. Upgrade
   `kiataker-api` to Starter before a demo or real traffic.
 
+**Kiana in the app**
+
+The landlord app has the same agent: a Chat with Kiana card on Home, a floating button on every
+tab, and a Chat with Kiana button on the sign-in screen for people with no account yet.
+
+- **Signed in** (`/v1/me/chat/...`), the login is the identity, so Kiana knows who the landlord is
+  from the first message. The app shows their whole conversation with Kiana, on WhatsApp, the
+  website and the app, and Kiana remembers all of it on every channel. Options shown on another
+  channel can't be tapped in the app.
+- **Before sign-in** (`/v1/chat/app/guest/...`), it works like the website chat, on a random
+  session id the API issues. The phone forgets that chat at sign-in and sign-out.
+- **Switch.** The `channel.app` control (created on by a migration) turns the app chat off without
+  touching WhatsApp. Messages are limited to 30 a minute per landlord or chat.
+- App conversations are in the Support inbox as "App chat", and staff replies show in the app.
+
 **Then** go live on WhatsApp ([GO-LIVE-WHATSAPP.md](GO-LIVE-WHATSAPP.md)) and Paystack (keys in
 `/admin/ai`, webhook `{API_BASE_URL}/v1/payments/webhook`).

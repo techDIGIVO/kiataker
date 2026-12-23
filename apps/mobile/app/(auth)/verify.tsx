@@ -21,6 +21,8 @@ export default function Verify() {
   const [code, setCode] = useState(__DEV__ && devCode ? String(devCode) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // No account for this contact: Kiana can set one up.
+  const [noAccount, setNoAccount] = useState(false);
 
   const channelWord = channel === "EMAIL" ? "email" : "WhatsApp";
 
@@ -32,6 +34,7 @@ export default function Verify() {
       await verifyCode(channel as OtpChannel, String(target), value);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "That code didn't work. Try again.");
+      setNoAccount(e instanceof ApiError && e.status === 404);
       setBusy(false);
     }
   }
@@ -39,6 +42,7 @@ export default function Verify() {
     const digits = next.replace(/\D/g, "").slice(0, LEN);
     setCode(digits);
     if (error) setError("");
+    if (noAccount) setNoAccount(false);
     if (digits.length === LEN) onVerify(digits);
   }
 
@@ -68,7 +72,11 @@ export default function Verify() {
         <TextInput ref={inputRef} value={code} onChangeText={onChange} keyboardType="number-pad" maxLength={LEN} autoFocus style={styles.hidden} textContentType="oneTimeCode" />
 
         {error ? <Body style={{ color: c.danger, marginTop: 12, fontSize: 13.5, textAlign: "center" }}>{error}</Body> : null}
-        <Button label="Verify and continue" icon="check" onPress={() => onVerify()} loading={busy} style={{ marginTop: 18 }} />
+        {noAccount ? (
+          <Button label="Chat with Kiana to set up your account" icon="chat" onPress={() => router.push("/kiana")} style={{ marginTop: 18 }} />
+        ) : (
+          <Button label="Verify and continue" icon="check" onPress={() => onVerify()} loading={busy} style={{ marginTop: 18 }} />
+        )}
         <Muted style={{ textAlign: "center", marginTop: 12, fontSize: 11.5 }}>Didn&apos;t get it? Resend in 0:24</Muted>
 
         {__DEV__ && devCode ? <Muted style={{ textAlign: "center", marginTop: 8, color: c.info }}>Dev mode code: {String(devCode)}</Muted> : null}

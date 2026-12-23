@@ -47,6 +47,12 @@ import {
   Pencil,
   Gauge,
   Info,
+  MessageCircle,
+  Sparkles,
+  X,
+  List,
+  Square,
+  SquareCheck,
   type LucideIcon,
 } from "lucide-react-native";
 
@@ -95,6 +101,12 @@ const MAP = {
   pencil: Pencil,
   gauge: Gauge,
   info: Info,
+  chat: MessageCircle,
+  sparkles: Sparkles,
+  close: X,
+  list: List,
+  square: Square,
+  "square-check": SquareCheck,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof MAP;

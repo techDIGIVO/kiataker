@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpException, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { ConversationService } from "./conversation.service.js";
 import { AgentService } from "./agent.service.js";
@@ -6,6 +6,7 @@ import { REALTY_MANDATE, TERMS_OF_USE } from "@kiataker/contracts";
 import { PrismaService } from "../../common/prisma/prisma.service.js";
 import { Public } from "../../common/auth/public.decorator.js";
 import { Conflict } from "../../common/errors/domain-errors.js";
+import { ChatRateLimit } from "./chat-limit.js";
 
 const SESSION_ID = /^[a-f0-9]{32}$/;
 const LINK_CODE = /^[A-Z0-9]{6}$/;
@@ -24,7 +25,7 @@ const PER_IP_PER_MINUTE = 1200;
 @Public()
 @Controller("chat/web")
 export class WebChatController {
-  private readonly hits = new Map<string, { count: number; resetAt: number }>();
+  private readonly limits = new ChatRateLimit();
 
   constructor(
     private readonly conversation: ConversationService,
@@ -35,8 +36,8 @@ export class WebChatController {
   @Post("message")
   async message(@Req() req: Request, @Body() body: { sessionId?: string; text?: string; replyId?: string; via?: string }) {
     const sessionId = this.sessionId(body?.sessionId);
-    this.limit(`ip:${req.ip ?? "unknown"}`, PER_IP_PER_MINUTE);
-    this.limit(`session:${sessionId}`, PER_SESSION_PER_MINUTE);
+    this.limits.check(`ip:${req.ip ?? "unknown"}`, PER_IP_PER_MINUTE);
+    this.limits.check(`session:${sessionId}`, PER_SESSION_PER_MINUTE);
     const text = typeof body?.text === "string" ? body.text.trim().slice(0, MAX_TEXT) : undefined;
     const replyId = typeof body?.replyId === "string" ? body.replyId.slice(0, 200) : undefined;
     if (!text && !replyId) throw new Conflict("A message needs some text");
@@ -67,17 +68,5 @@ export class WebChatController {
     const id = typeof raw === "string" ? raw.toLowerCase() : "";
     if (!SESSION_ID.test(id)) throw new Conflict("Invalid chat session");
     return id;
-  }
-
-  /** Fixed one-minute windows per session and per IP (instead of the global limiter): each message can cost an LLM call. */
-  private limit(key: string, max: number) {
-    const now = Date.now();
-    const hit = this.hits.get(key);
-    if (!hit || hit.resetAt < now) {
-      this.hits.set(key, { count: 1, resetAt: now + 60_000 });
-      if (this.hits.size > 10_000) for (const [k, v] of this.hits) if (v.resetAt < now) this.hits.delete(k);
-      return;
-    }
-    if (++hit.count > max) throw new HttpException({ code: "RATE_LIMITED", message: "You're sending messages quickly. Please wait a moment." }, 429);
   }
 }

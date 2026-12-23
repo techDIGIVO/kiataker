@@ -75,7 +75,7 @@ export default function InboxBoard() {
                     style={{ textAlign: "left", padding: "12px 16px", border: "none", borderTop: "1px solid var(--k-border)", background: active === c.address ? "var(--k-surface-muted)" : "transparent", cursor: "pointer" }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                      <strong style={{ fontSize: 14, fontFamily: "var(--k-font-mono)" }}>{c.channel === "web" ? `Website chat ${c.address.slice(4, 10)}` : c.address}</strong>
+                      <strong style={{ fontSize: 14, fontFamily: "var(--k-font-mono)" }}>{c.channel === "web" ? `Website chat ${c.address.slice(4, 10)}` : c.channel === "app" ? `App chat${c.address.startsWith("app:g:") ? " (not signed in)" : ""} ${c.address.slice(6, 12)}` : c.address}</strong>
                       <span style={{ fontSize: 12, color: "var(--k-text-muted)" }}>{new Date(c.lastAt).toLocaleDateString()}</span>
                     </div>
                     <div style={{ fontSize: 13, color: "var(--k-text-muted)", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>

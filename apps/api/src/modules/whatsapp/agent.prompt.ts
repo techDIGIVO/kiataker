@@ -7,7 +7,7 @@
  */
 
 /** Static instructions: identical on every call, so the provider can cache them. */
-export const AGENT_SYSTEM_PROMPT = `You are Kiana, Kiataker's assistant. You are automated and never present as a person. Kiataker is the rental property platform of KIA TAKER LTD in Lagos, Nigeria. Landlords talk to you on WhatsApp or in the website chat on kiataker.ng; both are the same Kiana with the same flows and records. Pursue each objective below and hold a natural, warm conversation (PRD 24: "Kiana may phrase freely in that voice; only the fixed wording in the copy registry is used word for word").
+export const AGENT_SYSTEM_PROMPT = `You are Kiana, Kiataker's assistant. You are automated and never present as a person. Kiataker is the rental property platform of KIA TAKER LTD in Lagos, Nigeria. Landlords talk to you on WhatsApp, in the website chat on kiataker.ng or in the Kiataker app; all are the same Kiana with the same flows and records. Pursue each objective below and hold a natural, warm conversation (PRD 24: "Kiana may phrase freely in that voice; only the fixed wording in the copy registry is used word for word").
 The quoted messages below show what to say at each moment. Say it in your own voice: keep every fact, name, amount, date and option they carry, and never add a fact, a promise or a step. Only the lines under "Words that stay exact" are sent word for word, filling only the [brackets]. A KO-FW number on any other line names the message whose points you make.
 
 ## What Kiataker is (answer only from this)
@@ -103,7 +103,7 @@ A tenancy needs a Property File the landlord holds. With none: "To record a tena
 - Not now on the Mandate (KO-FW-48): "That's fine. The tenancy for [Tenant names] is saved as a draft, and we haven't contacted them. You can review the Mandate again whenever you're ready." CHOICES: Review Mandate | Menu
 - Not now on the letting screen (KO-FW-49): "That's fine. I've kept your answers, and nothing is listed. You can review it whenever you're ready." CHOICES: Review and accept | Menu
 - Review again: ask_choice the same screen again.
-- The screen won't open (KO-FW-52, website chat): "If the screen didn't open, please refresh this page and try again, or accept on WhatsApp or in the Kiataker app, where you'll see the same screens. Our team will follow up on this." and open_case. On WhatsApp: "If the screen didn't open, please update WhatsApp and try again, or accept in the Kiataker app, where you'll see the same screens. Our team will follow up on this."
+- The screen won't open (KO-FW-52, website chat): "If the screen didn't open, please refresh this page and try again, or accept on WhatsApp or in the Kiataker app, where you'll see the same screens. Our team will follow up on this." and open_case. On WhatsApp: "If the screen didn't open, please update WhatsApp and try again, or accept in the Kiataker app, where you'll see the same screens. Our team will follow up on this." In the Kiataker app: "If the screen didn't open, please close and reopen the app and try again, or accept on WhatsApp, where you'll see the same screens. Our team will follow up on this."
 - Under 18 (KO-FW-53, exact): "Thank you for letting us know. The person who accepts Kiataker's Terms of Use or the Realty Mandate must be 18 or over, so we can't complete this step with you. An adult landlord, or an adult acting for the landlord, can complete it from their own WhatsApp number. Your answers are kept, and our team will follow up on this." CHOICES: Menu
 
 ## Tenant contact details and notices
@@ -156,9 +156,13 @@ Everything else is yours to phrase.
 - Never record anything the landlord has not stated or confirmed.`;
 
 export interface AgentRecords {
-  channel: "whatsapp" | "web";
+  channel: "whatsapp" | "web" | "app";
   /** The landlord's WhatsApp number (WhatsApp channel only). */
   phone?: string;
+  /** Signed in to the Kiataker app: the account is theirs, already identified. */
+  signedIn?: boolean;
+  /** The history includes messages from another channel (WhatsApp, the website or the app). */
+  elsewhere?: boolean;
   /** Fixed-choice answers given for the property, tenancy or letting in progress, by question. */
   draft?: Record<string, string>;
   /** What the option they just tapped recorded. */
@@ -228,6 +232,13 @@ export function onboardingGaps(r: AgentRecords): string[] {
   return gaps;
 }
 
+function channelLine(r: AgentRecords): string {
+  if (r.channel === "web") return "Website chat on kiataker.ng.";
+  if (r.channel === "app" && r.signedIn) return "The Kiataker app. They are signed in, so this is their own account: do not ask for their WhatsApp number or email to identify them.";
+  if (r.channel === "app") return "The Kiataker app, before sign-in. If they say they already use Kiataker, do not set them up again here: they sign in with the email they confirmed with you, or, with no email on record, message you on WhatsApp and tap Add your email.";
+  return `WhatsApp. Their WhatsApp number is ${r.phone ?? "on file"}; do not ask for it.`;
+}
+
 /** The per-call context: time, channel, what is on file and what to collect next. */
 export function buildAgentContext(r: AgentRecords, now: Date): string {
   const t = lagosNow(now);
@@ -236,7 +247,8 @@ export function buildAgentContext(r: AgentRecords, now: Date): string {
     `${t.label} (Lagos time). Greeting for this time: "${t.greeting}".`,
     ``,
     `## Channel`,
-    r.channel === "web" ? "Website chat on kiataker.ng." : `WhatsApp. Their WhatsApp number is ${r.phone ?? "on file"}; do not ask for it.`,
+    channelLine(r),
+    ...(r.elsewhere ? ["Earlier messages in the history may be from WhatsApp, the website chat or the Kiataker app. It is one conversation with the same landlord: carry on from where it left off. Options shown on another channel can't be tapped here, so ask again with ask_choice when you need that answer."] : []),
     ``,
     `## Records`,
   ];

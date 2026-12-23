@@ -90,6 +90,6 @@ export default function Documents() {
 }
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 18, paddingBottom: 110 },
+  scroll: { paddingHorizontal: 18, paddingBottom: 170 },
   note: { flexDirection: "row", gap: 9, alignItems: "flex-start", borderRadius: 16, padding: 12, marginTop: 16 },
 });

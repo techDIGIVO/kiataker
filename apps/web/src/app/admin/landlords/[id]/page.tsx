@@ -236,7 +236,7 @@ export default function Landlord360Page() {
                           </div>
                         ) : null}
                       </Td>
-                      <Td>{a.channel === "web" || a.channel === "WEBSITE_CHAT" ? "Website chat" : a.channel === "whatsapp" || a.channel === "WHATSAPP" ? "WhatsApp" : a.channel}{a.ip ? <div style={{ fontSize: 11.5, color: "var(--k-text-muted)" }}>{a.ip}</div> : null}</Td>
+                      <Td>{a.channel === "web" || a.channel === "WEBSITE_CHAT" ? "Website chat" : a.channel === "APP_CHAT" ? "Kiataker app" : a.channel === "whatsapp" || a.channel === "WHATSAPP" ? "WhatsApp" : a.channel}{a.ip ? <div style={{ fontSize: 11.5, color: "var(--k-text-muted)" }}>{a.ip}</div> : null}</Td>
                     </tr>
                   ))}
                 </Table>

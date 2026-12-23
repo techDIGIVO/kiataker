@@ -52,6 +52,7 @@ export async function seedReferenceData(prisma: PrismaClient): Promise<{
     { key: "payments.live", risk: "HIGH", enabled: false },
     { key: "channel.whatsapp", risk: "MEDIUM", enabled: true },
     { key: "channel.whatsapp.arrears", risk: "HIGH", enabled: false, parentKey: "channel.whatsapp" },
+    { key: "channel.app", risk: "MEDIUM", enabled: true },
     { key: "public.property_search", risk: "LOW", enabled: false },
     { key: "homepage.search_window", risk: "LOW", enabled: false },
     { key: "store_badges", risk: "LOW", enabled: false },
